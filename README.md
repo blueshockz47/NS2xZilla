@@ -123,3 +123,10 @@ Output: `build/switch2/NS2xZilla.nro`.
 
 NS2xZilla is an independent, unofficial project, distributed under GPL-3.0. Original copyright notices and third-party licenses remain applicable. Not affiliated with Nintendo.
 
+## ☕ Support My Work
+
+Enjoying this project? If you would like to support my continued development, hardware testing and build infrastructure, consider buying me a coffee.
+
+[![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/blueshockz47)
+
+Contributions are entirely optional. This project remains free. Thank you for your support!
