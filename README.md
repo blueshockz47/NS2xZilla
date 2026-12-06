@@ -25,7 +25,7 @@ NS2xZilla is an independent evolution of OunceShell, designed for convenient SD 
 
 Get the NRO from [GitHub Releases](https://github.com/blueshockz47/NS2xZilla/releases/latest).
 
-### Glass and USBDirect update (release pending)
+### v1.0.2-Stable: Glass and USBDirect (release pending)
 
 - Liquid Glass interface with sharper text, redesigned dialogs, and fixed list selection.
 - Optional **Settings → USBDirect** for wired file transfers from Windows. Off by default, with live speed, progress, and ETA when available.
