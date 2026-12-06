@@ -4,7 +4,7 @@
 
 # NS2xZilla
 
-**A modern file manager and FTP server for Nintendo Switch 2 homebrew.**
+**A file manager with USB and FTP transfers for Nintendo Switch 2 homebrew.**
 
 Browse. Organize. Transfer. Stay in control.
 
@@ -21,11 +21,11 @@ NS2xZilla is an independent evolution of OunceShell, designed for convenient SD 
 
 ## Download
 
-**Current public release: [v1.0.1-Stable](https://github.com/blueshockz47/NS2xZilla/releases/tag/v1.0.1-Stable)**
+**Latest release: [v1.0.2-Stable](https://github.com/blueshockz47/NS2xZilla/releases/tag/v1.0.2-Stable)**
 
-Get the NRO from [GitHub Releases](https://github.com/blueshockz47/NS2xZilla/releases/latest).
+[Download NRO](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/NS2xZilla.nro) · [Install ZIP](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/NS2xZilla-v1.0.2-Stable.zip) · [Matching source ZIP](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/NS2xZilla-v1.0.2-Stable-SOURCE.zip) · [Checksums](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/SHA256SUMS.txt)
 
-### v1.0.2-Stable: Glass and USBDirect (release pending)
+### What's new in v1.0.2-Stable
 
 - Liquid Glass interface with sharper text, redesigned dialogs, and fixed list selection.
 - Optional **Settings → USBDirect** for wired file transfers from Windows. Off by default, with live speed, progress, and ETA when available.
@@ -80,7 +80,7 @@ Screenshots below show the original interface.
 2. Place `NS2xZilla.nro` under `switch/NS2xZilla/` on your SD card, or replace the NRO at its existing location. Keep the rest of the folder.
 3. Launch it through your existing compatible Switch 2 homebrew environment.
 4. Browse files using touch, D-pad or either joystick.
-5. For FTP, press Minus and enter the displayed IP address and port in your FTP client.
+5. For USB, open **Settings → USBDirect** with R3, then use the bottom USB-C port. For FTP, turn off USBDirect, press Minus, and enter the displayed address in your FTP client.
 
 NS2xZilla does not install a homebrew environment or provide an exploit. Back up important files before making changes.
 
@@ -94,7 +94,7 @@ NS2xZilla does not install a homebrew environment or provide an exploit. Back up
 | L | More actions |
 | X / Y | Copy / Paste |
 | + | Toggle grid and list |
-| − | Start or stop FTP |
+| − | Start or stop FTP, or safely eject USB when USBDirect is on |
 | R3 | Settings |
 | L3 | Return to SD card root (`sdmc:/`) |
 | ZL / ZR | Rotate screen |
