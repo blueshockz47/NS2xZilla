@@ -21,11 +21,17 @@ NS2xZilla is an independent evolution of OunceShell, designed for convenient SD 
 
 ## Download
 
-**NS2xZilla v1.0.0-Stable**
+**Current public release: [v1.0.1-Stable](https://github.com/blueshockz47/NS2xZilla/releases/tag/v1.0.1-Stable)**
 
-[Download NS2xZilla v1.0.0-Stable (ZIP)](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.0-Stable/NS2xZilla-v1.0.0-Stable.zip)
+Get the NRO from [GitHub Releases](https://github.com/blueshockz47/NS2xZilla/releases/latest).
 
-The stable release is based on RC33, which passed compilation and all 12 hardware checks reported by the maintainer. 
+### Glass and USBDirect update (release pending)
+
+- Liquid Glass interface with sharper text, redesigned dialogs, and fixed list selection.
+- Optional **Settings → USBDirect** for wired file transfers from Windows. Off by default, with live speed, progress, and ETA when available.
+- Safe USB eject, reconnect without restarting, and a charging icon. Stop FTP before enabling USBDirect.
+
+[Release source and setup guide](https://github.com/blueshockz47/NS2xZilla/blob/release/glass-usbdirect/GLASS-USB-RELEASE.md)
 
 ## Features
 
@@ -59,6 +65,8 @@ Inherited from OunceShell: archive browsing, text and hex editing, image viewing
 
 ## Screenshots
 
+Screenshots below show the original interface.
+
 <table>
   <tr><td><img src="https://raw.githubusercontent.com/blueshockz47/NS2xZilla/master/IMG_8081.jpeg" width="100%" alt="NS2xZilla screenshot 1"></td><td><img src="https://raw.githubusercontent.com/blueshockz47/NS2xZilla/master/IMG_8082.jpeg" width="100%" alt="NS2xZilla screenshot 2"></td></tr>
   <tr><td><img src="https://raw.githubusercontent.com/blueshockz47/NS2xZilla/master/IMG_8083.jpeg" width="100%" alt="NS2xZilla screenshot 3"></td><td><img src="https://raw.githubusercontent.com/blueshockz47/NS2xZilla/master/IMG_8084.jpeg" width="100%" alt="NS2xZilla screenshot 4"></td></tr>
@@ -69,7 +77,7 @@ Inherited from OunceShell: archive browsing, text and hex editing, image viewing
 ## Quick start
 
 1. Download and extract the ZIP.
-2. Copy `NS2xZilla.nro` into the `switch` directory on your SD card.
+2. Place `NS2xZilla.nro` under `switch/NS2xZilla/` on your SD card, or replace the NRO at its existing location. Keep the rest of the folder.
 3. Launch it through your existing compatible Switch 2 homebrew environment.
 4. Browse files using touch, D-pad or either joystick.
 5. For FTP, press Minus and enter the displayed IP address and port in your FTP client.
