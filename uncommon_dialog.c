@@ -27,6 +27,8 @@
 #include "qr.h"
 #ifdef __SWITCH2__
 #include <switch2_platform.h>
+#include "zilla_popup.h"
+static int popupMeasure(const char *s){return (int)pgf_text_width(s);}
 static float bx[2], by, bw, bh;
 static int button_count, button_keys[2];
 
@@ -57,6 +59,21 @@ void uncommonDialogTap(float x,float y) {
 #endif
 
 static void calculateDialogBoxSize() {
+#ifdef __SWITCH2__
+  int progress=uncommon_dialog.mode==SCE_MSG_DIALOG_MODE_PROGRESS_BAR;
+  uncommon_dialog.width=SCREEN_WIDTH<608?SCREEN_WIDTH-48:560;
+  char line[512];
+  const char *rest=uncommon_dialog.msg;
+  int lines=0;
+  for(;*rest&&lines<6;lines++)rest=zp_line(rest,line,(int)uncommon_dialog.width-50,popupMeasure);
+  if(progress)lines=2;
+  if(lines<1)lines=1;
+  uncommon_dialog.height=86+lines*25+(progress?55:0)+
+      (uncommon_dialog.buttonType!=SCE_MSG_DIALOG_BUTTON_TYPE_NONE?44:0);
+  uncommon_dialog.x=(SCREEN_WIDTH-uncommon_dialog.width)/2;
+  uncommon_dialog.y=(SCREEN_HEIGHT-uncommon_dialog.height)/2;
+  uncommon_dialog.scale=0;
+#else
   int len = strlen(uncommon_dialog.msg);
   char *string = uncommon_dialog.msg;
   float text_width = 0;
@@ -129,9 +146,6 @@ static void calculateDialogBoxSize() {
   // More space for buttons
   if (uncommon_dialog.buttonType != SCE_MSG_DIALOG_BUTTON_TYPE_NONE)
     uncommon_dialog.height += 2.0f * FONT_Y_SPACE;
-#ifdef __SWITCH2__
-  if(uncommon_dialog.buttonType != SCE_MSG_DIALOG_BUTTON_TYPE_NONE) { uncommon_dialog.height += 12; if(uncommon_dialog.width<360) uncommon_dialog.width=360; }
-#endif
 
   // Position
   uncommon_dialog.x = ALIGN_CENTER(SCREEN_WIDTH, uncommon_dialog.width);
@@ -143,6 +157,7 @@ static void calculateDialogBoxSize() {
 
   // Scale
   uncommon_dialog.scale = 0;
+#endif
 }
 
 int sceMsgDialogInit(const SceMsgDialogParam *param) {
@@ -294,17 +309,74 @@ int sceMsgDialogProgressBarSetValue(SceMsgDialogProgressBarTarget target, SceUIn
   return 0;
 }
 
+#ifdef __SWITCH2__
+static void popupText(float x,float y,float w,float scale,unsigned color,const char *label,int center) {
+  int textw=vita2d_pgf_text_width(font,scale,label);
+  vita2d_enable_clipping();
+  vita2d_set_clip_rectangle(x,y,x+w,y+26);
+  vita2d_pgf_draw_text(font,x+(center&&textw<w?(w-textw)/2:0),y+20,color,scale,label);
+  vita2d_disable_clipping();
+}
+static void drawGlassMessage(void) {
+  const float x=uncommon_dialog.x,y=uncommon_dialog.y,w=uncommon_dialog.width,h=uncommon_dialog.height;
+  const unsigned ac=CONTEXT_MENU_FOCUS_COLOR,base=DIALOG_BG_COLOR,ink=0xfffaf7f0,sub=0xffe2d6c8;
+  const int type=uncommon_dialog.buttonType;
+  const int progress=uncommon_dialog.mode==SCE_MSG_DIALOG_MODE_PROGRESS_BAR;
+  const int two=type==SCE_MSG_DIALOG_BUTTON_TYPE_YESNO||type==SCE_MSG_DIALOG_BUTTON_TYPE_OK_CANCEL;
+  const char *title=progress?"File operation":two?"Confirm action":"NS2xZilla";
+  vita2d_glass_fill(x+22,y+21,4,22,2,0xfffaf8f3,ac);
+  popupText(x+35,y+19,w-58,1.14f,ink,title,0);
+  vita2d_glass_fill(x+22,y+55,w-44,1,0,zp_mix(base,ac,74),zp_mix(base,ac,35));
+
+  char msg[512],line[512];
+  memcpy(msg,uncommon_dialog.msg,sizeof(msg)-1);msg[sizeof(msg)-1]=0;
+  const char *rest=msg;
+  float textY=y+66;
+  const int lines=progress?2:(int)((h-86-(type!=SCE_MSG_DIALOG_BUTTON_TYPE_NONE?44:0))/25);
+  for(int i=0;*rest&&i<lines;i++){
+    rest=zp_line(rest,line,(int)w-50,popupMeasure);
+    if(i==lines-1&&*rest)strcat(line,"…");
+    popupText(x+23,textY,w-46,1.0f,ink,line,0);
+    textY+=25;
+  }
+  if(progress){
+    const float barY=y+116;
+    char pct[16],info[64];
+    int value=uncommon_dialog.progress;
+    snprintf(pct,sizeof(pct),"%d%%",value);
+    memcpy(info,uncommon_dialog.info,sizeof(info)-1);info[sizeof(info)-1]=0;
+    popupText(x+23,barY,w-105,.87f,sub,info,0);
+    popupText(x+w-70,barY,48,.94f,ink,pct,1);
+    zp_progress(x+23,barY+31,w-46,value,ac,base);
+  }
+  button_count=type==SCE_MSG_DIALOG_BUTTON_TYPE_NONE?0:two?2:1;
+  bw=(w-60)/2;bh=36;by=y+h-52;
+  for(int b=0;b<button_count;b++){
+    int negative=type==SCE_MSG_DIALOG_BUTTON_TYPE_CANCEL||b==1;
+    const char *label=negative?(type==SCE_MSG_DIALOG_BUTTON_TYPE_YESNO?language_container[NO]:language_container[CANCEL]):
+                               (type==SCE_MSG_DIALOG_BUTTON_TYPE_YESNO?language_container[YES]:language_container[OK]);
+    bx[b]=button_count==2?x+24+b*(bw+12):x+w-bw-24;
+    button_keys[b]=negative?PAD_CANCEL:PAD_ENTER;
+    zp_chip(bx[b],by,bw,bh,ac,base,!negative&&!two);
+    vita2d_glass_fill(bx[b]+10,by+7,22,22,7,zp_mix(base,ac,104),zp_mix(base,ac,58));
+    const int circle=enter_button==SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE;
+    popupText(bx[b]+10,by+6,22,.80f,ink,negative?(circle?"B":"A"):(circle?"A":"B"),1);
+    popupText(bx[b]+43,by+6,bw-51,.95f,ink,label,0);
+  }
+}
+#endif
+
 int drawUncommonDialog() {
   if (uncommon_dialog.status == SCE_COMMON_DIALOG_STATUS_NONE)
     return 0;
 
   // Dialog background
 #ifdef __SWITCH2__
+  const int fully_open=uncommon_dialog.dialog_status==UNCOMMON_DIALOG_OPENED;
   float w=uncommon_dialog.width*uncommon_dialog.scale,h=uncommon_dialog.height*uncommon_dialog.scale;
   float x=uncommon_dialog.x+(uncommon_dialog.width-w)/2,y=uncommon_dialog.y+(uncommon_dialog.height-h)/2;
-  vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0x80000000);
-  vita2d_draw_rectangle(x,y,w,h,CONTEXT_MENU_FOCUS_COLOR);
-  if(w>4&&h>4) vita2d_draw_rectangle(x+2,y+2,w-4,h-4,DIALOG_BG_COLOR);
+  vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0x91090506);
+  zp_panel(x,y,w,h,16,CONTEXT_MENU_FOCUS_COLOR,DIALOG_BG_COLOR);
 #else
   vita2d_draw_texture_scale_rotate_hotspot(dialog_image, uncommon_dialog.x + uncommon_dialog.width / 2.0f,
                                            uncommon_dialog.y + uncommon_dialog.height / 2.0f,
@@ -332,6 +404,9 @@ int drawUncommonDialog() {
   }
 
   if (uncommon_dialog.dialog_status == UNCOMMON_DIALOG_OPENED) {
+#ifdef __SWITCH2__
+    if(fully_open)drawGlassMessage();
+#else
     float string_y = uncommon_dialog.y + SHELL_MARGIN_Y - 2.0f;
 
     // Draw info
@@ -412,26 +487,10 @@ int drawUncommonDialog() {
       case SCE_MSG_DIALOG_BUTTON_TYPE_YESNO:
       case SCE_MSG_DIALOG_BUTTON_TYPE_OK_CANCEL:
       case SCE_MSG_DIALOG_BUTTON_TYPE_CANCEL:
-#ifdef __SWITCH2__
-        {
-          int two=uncommon_dialog.buttonType==SCE_MSG_DIALOG_BUTTON_TYPE_YESNO || uncommon_dialog.buttonType==SCE_MSG_DIALOG_BUTTON_TYPE_OK_CANCEL;
-          int cancel=uncommon_dialog.buttonType==SCE_MSG_DIALOG_BUTTON_TYPE_CANCEL;
-          button_count=two?2:1; bw=150; bh=36; by=string_y+5;
-          for(int b=0;b<button_count;b++) {
-            int negative=cancel||b==1;
-            bx[b]=SCREEN_WIDTH/2.0f-(button_count*bw+(button_count-1)*12)/2.0f+b*(bw+12);
-            button_keys[b]=negative?PAD_CANCEL:PAD_ENTER;
-            const char *label=negative?(uncommon_dialog.buttonType==SCE_MSG_DIALOG_BUTTON_TYPE_YESNO?language_container[NO]:language_container[CANCEL]):(uncommon_dialog.buttonType==SCE_MSG_DIALOG_BUTTON_TYPE_YESNO?language_container[YES]:language_container[OK]);
-            char btn[128]; snprintf(btn,sizeof(btn),"%s %s",negative?(enter_button==SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE?CROSS:CIRCLE):(enter_button==SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE?CIRCLE:CROSS),label);
-            vita2d_draw_rectangle(bx[b],by,bw,bh,negative?0xFF3939A8:0xFF43852A);
-            pgf_draw_text(bx[b]+(bw-pgf_text_width(btn))/2,by+7,0xFFFFFFFF,btn);
-          }
-        }
-#else
         pgf_draw_text(ALIGN_CENTER(SCREEN_WIDTH, pgf_text_width(button_string)), string_y + FONT_Y_SPACE, DIALOG_COLOR, button_string);
-#endif
         break;
     }
+#endif
   }
 
   return 0;

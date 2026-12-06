@@ -46,5 +46,6 @@ void ftpvita_fini(void);
 
 /* Returns 1 while the server runs, otherwise 0. */
 int ftpvita_is_initialized(void);
+int ftpvita_owns_sd(void);
 
 #endif

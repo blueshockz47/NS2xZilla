@@ -35,6 +35,8 @@
 #include <switch.h>
 
 #include <SDL_image.h>
+#include "glass_geometry.h"
+#include "glass_pixels.h"
 #include <SDL_ttf.h>
 
 #include <math.h>
@@ -163,7 +165,7 @@ int vita2d_init(void) {
   getWindowSize(&window_width, &window_height);
 
   window = SDL_CreateWindow("NS2xZilla", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-                            window_width, window_height, 0);
+                            window_width, window_height, SDL_WINDOW_ALLOW_HIGHDPI);
   if (!window) {
     fprintf(stderr, "vita2d: window: %s\n", SDL_GetError());
     return -1;
@@ -238,14 +240,28 @@ void vita2d_start_drawing(void) {
 
   effective_orientation=0;
   if(switch2_orientation>0&&switch2_orientation<4&&SDL_RenderTargetSupported(renderer)) {
-    int tw=switch2_orientation%2?544:960,th=switch2_orientation%2?960:544;
-    if(rotation_target&&(target_w!=tw||target_h!=th)){SDL_DestroyTexture(rotation_target);rotation_target=NULL;}
-    if(!rotation_target){rotation_target=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,tw,th);target_w=tw;target_h=th;}
-    if(rotation_target&&SDL_SetRenderTarget(renderer,rotation_target)==0) {
-      effective_orientation=switch2_orientation;
-      SDL_RenderSetLogicalSize(renderer,tw,th);
-      output_scale=1.0f;
+    int w=0,h=0,tw=0,th=0;
+    float scale=1.0f;
+    if(SDL_GetRendererOutputSize(renderer,&w,&h)==0&&w>0&&h>0) {
+      zg_rotation_target(w,h,switch2_orientation,&tw,&th,&scale);
+      if(rotation_target&&(target_w!=tw||target_h!=th)){
+        SDL_DestroyTexture(rotation_target);rotation_target=NULL;
+      }
+      if(!rotation_target) {
+        rotation_target=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,tw,th);
+        target_w=tw;target_h=th;
+        if(rotation_target)SDL_SetTextureScaleMode(rotation_target,SDL_ScaleModeNearest);
+      }
+      if(rotation_target&&SDL_SetRenderTarget(renderer,rotation_target)==0) {
+        effective_orientation=switch2_orientation;
+        SDL_RenderSetLogicalSize(renderer,0,0);
+        SDL_RenderSetViewport(renderer,NULL);
+        SDL_RenderSetScale(renderer,scale,scale);
+        output_scale=scale;
+      }
     }
+  } else if(rotation_target) {
+    SDL_DestroyTexture(rotation_target);rotation_target=NULL;
   }
   clipping_enabled = 0;
   SDL_RenderSetClipRect(renderer, NULL);
@@ -261,8 +277,9 @@ void vita2d_swap_buffers(void) {
     SDL_RenderSetViewport(renderer,NULL);
     SDL_RenderSetClipRect(renderer,NULL);
     int w=0,h=0; SDL_GetRendererOutputSize(renderer,&w,&h);
-    float s=rotationScale(w,h,effective_orientation);
-    SDL_FRect dst={(w-target_w*s)/2,(h-target_h*s)/2,target_w*s,target_h*s};
+    const int odd=effective_orientation%2;
+    const int rw=odd?target_h:target_w,rh=odd?target_w:target_h;
+    SDL_FRect dst={(w-rw)/2+(rw-target_w)*.5f,(h-rh)/2+(rh-target_h)*.5f,target_w,target_h};
     SDL_SetRenderDrawColor(renderer,0,0,0,255); SDL_RenderClear(renderer);
     SDL_RenderCopyExF(renderer,rotation_target,NULL,&dst,effective_orientation*90.0,NULL,SDL_FLIP_NONE);
     SDL_RenderPresent(renderer);
@@ -334,6 +351,11 @@ void vita2d_set_clip_rectangle(int x_min, int y_min, int x_max, int y_max) {
   clip_rectangle.w = x_max > x_min ? x_max - x_min : 0;
   clip_rectangle.h = y_max > y_min ? y_max - y_min : 0;
   if (clipping_enabled) applyClipping();
+}
+
+void vita2d_glass_fill(float x,float y,float w,float h,float radius,unsigned top,unsigned bottom) {
+  if (zg_draw_rounded(renderer,x,y,w,h,radius,top,bottom)<0)
+    vita2d_draw_rectangle(x,y,w,h,bottom);
 }
 
 void vita2d_draw_rectangle(float x, float y, float w, float h, unsigned int color) {

@@ -57,6 +57,7 @@ void vita2d_disable_clipping(void);
 void vita2d_set_clip_rectangle(int x_min, int y_min, int x_max, int y_max);
 
 void vita2d_draw_rectangle(float x, float y, float w, float h, unsigned int color);
+void vita2d_glass_fill(float x,float y,float w,float h,float radius,unsigned top,unsigned bottom);
 
 vita2d_texture *vita2d_create_empty_texture(unsigned int w, unsigned int h);
 void vita2d_free_texture(vita2d_texture *texture);

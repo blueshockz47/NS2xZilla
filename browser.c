@@ -54,6 +54,9 @@
 
 #ifdef __SWITCH2__
 #include <switch2_platform.h>
+#include "zilla_glass.h"
+#include "zilla_popup.h"
+#include "zilla_usb_display.h"
 #endif
 
 // File lists
@@ -80,9 +83,10 @@ static char search_query[128];
 static char last_tap_path[MAX_PATH_LENGTH];
 static int search_found;
 static int palette;
-static const unsigned int accents[]={0xFFFF9025,0xFFFF6AA1,0xFF91D916,0xFF3F96FF,0xFF5747FF,0xFFEDE535,0xFF63CEF4,0xFFE3D8CF};
-static const unsigned int backgrounds[]={0xFF251910,0xFF261319,0xFF1A1E10,0xFF1C1519,0xFF161220,0xFF262110,0xFF131D21,0xFF221C18};
-static const unsigned int panels[]={0xFF453020,0xFF45233A,0xFF303A19,0xFF30252E,0xFF2B2340,0xFF42391B,0xFF233740,0xFF413730};
+/* ABGR. Retain all eight persisted palette slots. */
+static const unsigned int accents[]={0xfff6d855,0xffe98eba,0xff94e47f,0xff70acff,0xff9690ff,0xfff6e68e,0xff7dd9ff,0xffeee0c9};
+static const unsigned int backgrounds[]={0xff1a1008,0xff271326,0xff201a0e,0xff221511,0xff25121e,0xff251c0b,0xff231b0b,0xff241a15};
+static const unsigned int panels[]={0xff382617,0xff452942,0xff383022,0xff423023,0xff412a3b,0xff403318,0xff493820,0xff3f332d};
 #define THEME_PREF VITASHELL_DATA_PATH "internal/palette.txt"
 static void applyPalette(void) { BACKGROUND_COLOR=backgrounds[palette]; CONTROL_HINTS_BAR_COLOR=panels[palette]; FOLDER_COLOR=accents[palette]; SCROLL_BAR_COLOR=accents[palette]; CONTEXT_MENU_FOCUS_COLOR=accents[palette]; SETTINGS_MENU_OPTION_COLOR=accents[palette]; MARKED_COLOR=(accents[palette]&0xffffff)|0x50000000; DIALOG_BG_COLOR=panels[palette]; DIALOG_COLOR=0xFFFFFFFF; CONTEXT_MENU_COLOR=panels[palette]; CONTEXT_MENU_MORE_COLOR=backgrounds[palette]; CONTEXT_MENU_TEXT_COLOR=0xFFFFFFFF; SETTINGS_MENU_COLOR=backgrounds[palette]; SETTINGS_MENU_ITEM_COLOR=0xFFFFFFFF; SETTINGS_MENU_TITLE_COLOR=accents[palette]; SETTINGS_MENU_FOCUS_COLOR=panels[palette]; }
 const char *switch2ThemeName(int i){static const char *names[]={"Ocean Blue","Midnight Purple","Emerald Green","Sunset Orange","Crimson Red","Arctic Cyan","Royal Gold","Titanium Silver"};return names[i>=0&&i<8?i:0];}
@@ -92,21 +96,17 @@ void switch2SetTheme(int i) { if(i<0||i>=8)return;palette=i; applyPalette(); cha
 static void nextPalette(void){switch2SetTheme((palette+1)%8);}
 #define VIEW_PREF VITASHELL_DATA_PATH "internal/view.txt"
 static void saveView(void) { char v=grid_view?'1':'0'; WriteFile(VIEW_PREF,&v,1); }
-#define GRID_COLS (switch2Portrait()?3:5)
-#define GRID_ROWS (switch2Portrait()?5:3)
-#define GRID_COUNT (GRID_COLS*GRID_ROWS)
-#define GRID_W ((SCREEN_WIDTH-2*SHELL_MARGIN_X)/GRID_COLS)
-#define GRID_H (switch2Portrait()?116.0f:104.0f)
-#define BROWSER_TOP (START_Y+42.0f)
-static void gridFocus(int pos) {
-  if (file_list.length <= 0) { base_pos=rel_pos=0; return; }
-  pos=MAX(0,MIN(pos,file_list.length-1));
-  base_pos=(base_pos/GRID_COLS)*GRID_COLS;
-  if(pos<base_pos) base_pos=(pos/GRID_COLS)*GRID_COLS;
-  if(pos>=base_pos+GRID_COUNT) base_pos=(pos/GRID_COLS-GRID_ROWS+1)*GRID_COLS;
-  rel_pos=pos-base_pos;
+static ZgLayout browserLayout(void) {
+  return zg_layout(SCREEN_WIDTH,SCREEN_HEIGHT,switch2Portrait(),grid_view);
 }
-static void changeView(int grid) { int pos=base_pos+rel_pos; if(grid_view==grid) return; grid_view=grid; if(grid) gridFocus(pos); else { base_pos=MAX(0,MIN(pos,MAX(0,file_list.length-MAX_POSITION))); rel_pos=MAX(0,MIN(pos-base_pos,MAX_POSITION-1)); } saveView(); last_tap_pos=-1; }
+#define HINT_BAR_TOP (browserLayout().dialogTop)
+#define BROWSER_TOP ZG_TOP
+static void browserFocus(int pos){zg_focus(browserLayout(),file_list.length,pos,&base_pos,&rel_pos);}
+static void changeView(int grid){
+  int pos=base_pos+rel_pos;
+  if(grid_view==grid)return;
+  grid_view=grid;browserFocus(pos);saveView();last_tap_pos=-1;
+}
 #endif
 
 // Modes
@@ -313,6 +313,9 @@ void setFocusOnFilename(const char *name) {
   if (name_pos < 0 || name_pos >= file_list.length)
     return;
   
+#ifdef __SWITCH2__
+  browserFocus(name_pos);
+#else
   if (name_pos >= base_pos && name_pos < (base_pos + MAX_POSITION)) {
     rel_pos = name_pos - base_pos;
   } else if (name_pos < base_pos) {
@@ -322,6 +325,7 @@ void setFocusOnFilename(const char *name) {
     rel_pos = MAX_POSITION - 1;
     base_pos = name_pos - rel_pos;
   }
+#endif
 }
 
 int refreshFileList() {
@@ -347,6 +351,9 @@ int refreshFileList() {
   } while (res < 0);
     
   // Position correction
+#ifdef __SWITCH2__
+  browserFocus(base_pos+rel_pos);
+#else
   if (file_list.length >= MAX_POSITION) {
     if ((base_pos + rel_pos) >= file_list.length) {
       rel_pos = MAX_POSITION - 1;
@@ -363,6 +370,7 @@ int refreshFileList() {
     base_pos = 0;
   }
   
+#endif
   return ret;
 }
 
@@ -557,14 +565,16 @@ static int fileBrowserMenuCtrl() {
 #ifdef __SWITCH2__
   extern int switch2TakeViewToggle(void);
   if(switch2TakeViewToggle()) changeView(!grid_view);
-  if (grid_view) {
-    int pos=base_pos+rel_pos;
-    if(hold_pad[PAD_UP] || hold2_pad[PAD_LEFT_ANALOG_UP]) gridFocus(pos-GRID_COLS);
-    else if(hold_pad[PAD_DOWN] || hold2_pad[PAD_LEFT_ANALOG_DOWN]) gridFocus(pos+GRID_COLS);
-    else if(hold_pad[PAD_LEFT] || hold2_pad[PAD_LEFT_ANALOG_LEFT]) gridFocus(pos-1);
-    else if(hold_pad[PAD_RIGHT] || hold2_pad[PAD_LEFT_ANALOG_RIGHT]) gridFocus(pos+1);
-
-  }
+  const ZgLayout l=browserLayout();
+  int old=base_pos+rel_pos,target=old;
+  if(hold_pad[PAD_UP] || hold2_pad[PAD_LEFT_ANALOG_UP]){
+    if(old>=l.cols)target=old-l.cols;
+  }else if(hold_pad[PAD_DOWN] || hold2_pad[PAD_LEFT_ANALOG_DOWN]){
+    if(old/l.cols<(file_list.length-1)/l.cols)target=old+l.cols;
+  }else if(grid_view && (hold_pad[PAD_LEFT] || hold2_pad[PAD_LEFT_ANALOG_LEFT]))target=old-1;
+  else if(grid_view && (hold_pad[PAD_RIGHT] || hold2_pad[PAD_LEFT_ANALOG_RIGHT]))target=old+1;
+  browserFocus(target);
+  if(old!=base_pos+rel_pos)scroll_count=0;
   if (!grid_view && current_pad[PAD_LEFT])
 #else
   if (current_pad[PAD_LEFT])
@@ -598,8 +608,8 @@ static int fileBrowserMenuCtrl() {
     } else if (vitashell_config.select_button == SELECT_BUTTON_MODE_FTP ||
                sceKernelGetModel() == SCE_KERNEL_MODEL_VITATV) {
 #else
-    // Modified for Switch 2: SELECT (the - button) starts the FTP server.
-    // There is no USB mode.
+    // The Switch 2 browser intercepts SELECT for USB eject when connected.
+    // Otherwise keep the normal FTP action.
     {
 #endif
       // Init FTP
@@ -626,9 +636,7 @@ static int fileBrowserMenuCtrl() {
   }
 
   // Move
-#ifdef __SWITCH2__
-  if (!grid_view) {
-#endif
+#ifndef __SWITCH2__
   if (hold_pad[PAD_UP] || hold2_pad[PAD_LEFT_ANALOG_UP]) {
     int old_pos = base_pos + rel_pos;
 
@@ -656,6 +664,8 @@ static int fileBrowserMenuCtrl() {
       scroll_count = 0;
     }
   }
+
+#endif
 
   // Page skip
   if (
@@ -686,9 +696,6 @@ static int fileBrowserMenuCtrl() {
     }
   }
 
-#ifdef __SWITCH2__
-  }
-#endif
   // Context menu trigger
   if (pressed_pad[PAD_TRIANGLE]) {
     if (getContextMenuMode() == CONTEXT_MENU_CLOSED) {
@@ -901,7 +908,7 @@ static void fileBrowserHandleSymlink(FileListEntry *file_entry) {
 
 // The bar behind the hints, from below the file list (which ends at 478)
 // to the bottom of the screen.
-#define HINT_BAR_TOP (SCREEN_HEIGHT-(switch2Portrait()?160.0f:74.0f))
+// Browser footer geometry is shared by drawing, scrolling and touch.
 
 // A theme with a browser background but no CONTROL_HINTS_BAR_COLOR most
 // likely paints the Vita's button legend there; this bar covers it.
@@ -919,60 +926,136 @@ static int browserHasFocus(void) {
          getContextMenuMode() == CONTEXT_MENU_CLOSED;
 }
 
-/* Rounded silhouettes using non-overlapping scanline bands. */
-static void roundedBox(float x,float y,float w,float h,int radius,unsigned int color) {
-  /* Cache corner geometry; combine adjacent equal-width bands. */
-  static float inset[16][16];
-  static unsigned char ready[16];
-  radius=MAX(0,MIN(radius,15));
-  radius=MIN(radius,(int)(MIN(w,h)/2));
-  if(!radius) { vita2d_draw_rectangle(x,y,w,h,color); return; }
-  if(!ready[radius]) {
-    for(int n=0;n<radius;n++) { float dy=radius-n-.5f; inset[radius][n]=floorf(radius-sqrtf(radius*radius-dy*dy)+.5f); }
-    ready[radius]=1;
-  }
-  for(int n=0;n<radius;) {
-    float dx=inset[radius][n]; int end=n+1;
-    while(end<radius && inset[radius][end]==dx) end++;
-    vita2d_draw_rectangle(x+dx,y+n,w-2*dx,end-n,color);
-    vita2d_draw_rectangle(x+dx,y+h-end,w-2*dx,end-n,color);
-    n=end;
-  }
-  vita2d_draw_rectangle(x,y+radius,w,h-2*radius,color);
+static unsigned int glassMix(unsigned int a,unsigned int b,unsigned int t){
+  unsigned int out=0;
+  for(unsigned int shift=0;shift<32;shift+=8)
+    out|=((((a>>shift)&255)*(255-t)+((b>>shift)&255)*t+127)/255)<<shift;
+  return out;
 }
-static unsigned int shade(unsigned int c,int percent) {
-  return 0xff000000|(((c&255)*percent/100)&255)|((((c>>8&255)*percent/100)&255)<<8)|((((c>>16&255)*percent/100)&255)<<16);
+static void fill(ZgRect r,float radius,unsigned top,unsigned bottom){
+  vita2d_glass_fill(r.x,r.y,r.w,r.h,radius,top,bottom);
 }
-static void drawModernIcon(FileListEntry *e, float x, float y, float s) {
-  if(e->is_folder) {
-    int rad=s>=50?6:2;
-    roundedBox(x+s*.06f,y+s*.12f,s*.42f,s*.30f,rad,shade(accents[palette],65));
-    roundedBox(x+s*.06f,y+s*.25f,s*.88f,s*.61f,rad,shade(accents[palette],78));
-    roundedBox(x+s*.06f,y+s*.34f,s*.88f,s*.52f,rad,accents[palette]);
-    vita2d_draw_rectangle(x+s*.16f,y+s*.37f,s*.68f,s*.035f,0x80FFFFFF);
-    if(strcmp(e->name,DIR_UP)==0 && s>=50) pgf_draw_text(x+s*.32f,y+s*.39f,0xFFFFFFFF,"<");
-  } else {
-    vita2d_draw_rectangle(x+s*.19f,y+s*.07f,s*.62f,s*.82f,0xFFF0EAE4);
-    vita2d_draw_rectangle(x+s*.59f,y+s*.07f,s*.22f,s*.22f,0xFFC8BFB5);
-    unsigned int accent=0xFFCB9A68;
-    if(e->type==FILE_TYPE_ARCHIVE || e->type==FILE_TYPE_VPK) accent=0xFF52A5E8;
-    else if(e->type==FILE_TYPE_PNG || e->type==FILE_TYPE_JPEG || e->type==FILE_TYPE_BMP) accent=0xFF8EBB55;
-    else if(e->type==FILE_TYPE_MP3 || e->type==FILE_TYPE_OGG) accent=0xFFBC79BC;
-    vita2d_draw_rectangle(x+s*.19f,y+s*.57f,s*.62f,s*.19f,accent);
+static void roundedBox(float x,float y,float w,float h,int radius,unsigned color){
+  vita2d_glass_fill(x,y,w,h,radius,color,color);
+}
+static void glassPanel(ZgRect r,int radius,int focus,int marked){
+  const unsigned ac=accents[palette], bg=backgrounds[palette], pane=panels[palette];
+  const unsigned rim=focus?ac:glassMix(pane,0xffcbbaa0,marked?100:67);
+  const unsigned body=focus?glassMix(pane,ac,45):marked?glassMix(pane,ac,18):pane;
+  fill((ZgRect){r.x,r.y+2,r.w,r.h},radius,0x51000000,0x16000000);
+  fill(r,radius,rim,glassMix(rim,bg,focus?105:145));
+  fill((ZgRect){r.x+1,r.y+1,r.w-2,r.h-2},radius-1,glassMix(body,0xfffff5e1,focus?42:25),glassMix(body,bg,104));
+  if(focus)roundedBox(r.x+3,r.y+4,3,r.h-8,2,ac);
+}
+static float glassWidth(const char* txt,float size){return vita2d_pgf_text_width(font,size,txt);}
+static void glassText(int x,int y,float size,unsigned color,const char* text){
+  vita2d_pgf_draw_text(font,x,y+(int)(20*size),color,size,text);
+}
+static void fitText(ZgRect r,float size,unsigned color,const char* text,int align){
+  if(r.w<8)return;
+  char value[MAX_PATH_LENGTH+8];
+  size_t bounds[MAX_PATH_LENGTH+8],n=0;
+  snprintf(value,sizeof(value),"%s",text);
+  float w=glassWidth(value,size);
+  if(w>r.w){
+    for(size_t i=0;value[i];i++)if(((unsigned char)value[i]&0xc0)!=0x80)bounds[n++]=i;
+    bounds[n]=strlen(value);
+    const float ell=glassWidth("…",size);
+    size_t lo=0,hi=n;
+    while(lo<hi){
+      size_t mid=(lo+hi+1)/2;
+      char ending=value[bounds[mid]];value[bounds[mid]]=0;
+      float left=glassWidth(value,size);value[bounds[mid]]=ending;
+      if(left+ell<=r.w&&bounds[mid]+sizeof("…")<=sizeof(value))lo=mid;
+      else hi=mid-1;
+    }
+    value[bounds[lo]]=0;strcat(value,"…");w=glassWidth(value,size);
+  }
+  vita2d_enable_clipping();vita2d_set_clip_rectangle(r.x,r.y,r.x+r.w,r.y+r.h);
+  glassText(r.x+(align==1?MAX(0,(int)((r.w-w)/2)):align==2?MAX(0,(int)(r.w-w)):0),
+            r.y,size,color,value);
+  vita2d_disable_clipping();
+}
+static void drawMark(ZgRect r,int marked){
+  const unsigned ac=accents[palette];
+  fill(r,5,marked?glassMix(ac,0xffffffff,72):0xffa09381,marked?ac:0xff6d5f4e);
+  if(!marked){fill((ZgRect){r.x+1,r.y+1,r.w-2,r.h-2},4,0xff34281c,0xff211810);return;}
+  /* Check uses only this dedicated cell. A low node and two discrete strokes
+     stay legible in the small list badge without relying on glyph availability. */
+  for(int n=0;n<4;n++)roundedBox(r.x+4+n,r.y+8+n,2.4f,2.4f,1,0xff1a120b);
+  for(int n=0;n<7;n++)roundedBox(r.x+7+n,r.y+11-n,2.4f,2.4f,1,0xff1a120b);
+}
+static void drawModernIcon(FileListEntry *e,ZgRect r){
+  float x=r.x,y=r.y,s=r.w;
+  int rad=s>=40?6:3;
+  const unsigned ac=accents[palette], paper=0xfff6eee1;
+  if(e->is_folder){
+    fill((ZgRect){x+s*.05f,y+s*.12f,s*.49f,s*.43f},rad,glassMix(ac,0xffffffff,76),glassMix(ac,0xff382617,80));
+    fill((ZgRect){x+s*.04f,y+s*.30f,s*.92f,s*.59f},rad,glassMix(ac,0xffffffff,80),glassMix(ac,0xff5b4326,100));
+    if(s>=38&&strcmp(e->name,DIR_UP)==0)glassText(x+s*.36f,y+s*.33f,1.0f,0xff262012,"‹");
+  }else{
+    unsigned ribbon=0xffe6bc8b;
+    if(e->type==FILE_TYPE_ARCHIVE||e->type==FILE_TYPE_VPK)ribbon=0xfff5ba66;
+    else if(e->type==FILE_TYPE_PNG||e->type==FILE_TYPE_JPEG||e->type==FILE_TYPE_BMP)ribbon=0xffa0e193;
+    else if(e->type==FILE_TYPE_MP3||e->type==FILE_TYPE_OGG)ribbon=0xffe5a89e;
+    fill((ZgRect){x+s*.19f,y+s*.06f,s*.62f,s*.85f},rad,paper,0xffab9986);
+    fill((ZgRect){x+s*.57f,y+s*.06f,s*.23f,s*.23f},2,0xfffff9f1,0xffb5a695);
+    fill((ZgRect){x+s*.19f,y+s*.60f,s*.62f,s*.17f},2,ribbon,ribbon);
   }
 }
-static void drawGrid(void) {
+static void drawGridCell(ZgLayout l,int i,FileListEntry *e,int focus,int marked,int selecting){
+  const ZgRect r=zg_cell(l,i,1);
+  glassPanel(r,12,focus,marked);
+  drawModernIcon(e,zg_grid_icon(r));
+  const int back=strcmp(e->name,DIR_UP)==0;
+  if(!back&&(selecting||marked))drawMark(zg_grid_badge(r),marked);
+  fitText(zg_grid_label(r),.85f,0xfff8f3ec,back?"Parent folder":e->name,1);
+}
+static void drawGrid(void){
+  const ZgLayout l=browserLayout();
   FileListEntry *e=fileListGetNthEntry(&file_list,base_pos);
-  for(int i=0;e && i<GRID_COUNT;i++,e=e->next) {
-    float x=SHELL_MARGIN_X+(i%GRID_COLS)*GRID_W, y=BROWSER_TOP+(i/GRID_COLS)*GRID_H;
-    if(i==rel_pos) { roundedBox(x+4,y+2,GRID_W-8,GRID_H-6,10,accents[palette]); roundedBox(x+6,y+4,GRID_W-12,GRID_H-10,8,panels[palette]); }
-    int marked=mark_list.length && fileListFindEntry(&mark_list,e->name)!=NULL;
-    if(strcmp(e->name,DIR_UP)!=0 && (touch_select || marked)) { vita2d_draw_rectangle(x+8,y+6,16,16,0xFF7C7167); vita2d_draw_rectangle(x+10,y+8,12,12,marked?accents[palette]:panels[palette]); }
-    drawModernIcon(e,x+(GRID_W-72)/2,y+7,72);
-    char label[MAX_NAME_LENGTH]; snprintf(label,sizeof(label),"%s",strcmp(e->name,DIR_UP)==0?"Back":e->name); float w=pgf_text_width(label); if(w>GRID_W-16) { size_t offsets[MAX_NAME_LENGTH], count=0; for(size_t n=0;label[n];n++) if(((unsigned char)label[n]&0xc0)!=0x80) offsets[count++]=n; offsets[count]=strlen(label); float ellipsis=pgf_text_width("..."); size_t lo=0,hi=count; while(lo<hi) { size_t mid=(lo+hi+1)/2; char saved=label[offsets[mid]]; label[offsets[mid]]=0; float width=pgf_text_width(label); label[offsets[mid]]=saved; if(width+ellipsis<=GRID_W-16 && offsets[mid]+3<sizeof(label)) lo=mid; else hi=mid-1; } label[offsets[lo]]=0; strcat(label,"..."); w=pgf_text_width(label); }
-    vita2d_enable_clipping(); vita2d_set_clip_rectangle(x+8,y+76,x+GRID_W-8,y+GRID_H-3);
-    pgf_draw_text(x+MAX(8,(GRID_W-w)/2),y+78,i==rel_pos?FOCUS_COLOR:FILE_COLOR,label);
-    vita2d_disable_clipping();
+  for(int i=0;e&&i<l.visible;i++,e=e->next)
+    drawGridCell(l,i,e,i==rel_pos,mark_list.length&&fileListFindEntry(&mark_list,e->name),touch_select);
+}
+static void drawListCell(ZgLayout l,int i,FileListEntry *e,int focus,int marked,int selecting,
+                         const char* size,const char* modified){
+  const ZgRect r=zg_cell(l,i,0);
+  glassPanel(r,7,focus,marked);
+  drawModernIcon(e,zg_list_icon(r));
+  const int back=strcmp(e->name,DIR_UP)==0;
+  const ZgRect badge=zg_list_badge(r);
+  const int markX=badge.x,infoW=zg_list_info_width(l,modified!=NULL);
+  const int dateW=modified?(l.portrait?82:163):0;
+  const int metaEnd=markX-10,infoEnd=metaEnd-(modified?dateW+8:0),nameX=r.x+40;
+  const unsigned ink=0xfff8f3ec, sub=0xffe7dacc;
+  char name[MAX_PATH_LENGTH+8];
+  if(back)snprintf(name,sizeof(name),"Parent folder");
+  else if(e->is_symlink&&e->symlink)snprintf(name,sizeof(name),"%s → %s",e->name,e->symlink->target_path);
+  else snprintf(name,sizeof(name),"%s",e->name);
+  fitText((ZgRect){nameX,r.y+2,infoEnd-infoW-nameX-8,r.h-4},.93f,ink,name,0);
+  if(!back){
+    fitText((ZgRect){infoEnd-infoW,r.y+3,infoW,r.h-5},.81f,sub,size,2);
+    if(modified)fitText((ZgRect){metaEnd-dateW,r.y+3,dateW,r.h-5},.81f,sub,modified,2);
+    if(selecting||marked)drawMark(badge,marked);
+  }
+}
+static void drawGlassList(void){
+  const ZgLayout l=browserLayout();
+  FileListEntry *e=fileListGetNthEntry(&file_list,base_pos);
+  for(int i=0;e&&i<l.visible;i++,e=e->next){
+    char size[40],date[64];
+    if(dir_level==0&&e->size&&e->size2){
+      char used[16],total[16];getSizeString(used,e->size2-e->size);getSizeString(total,e->size2);
+      snprintf(size,sizeof(size),"%s / %s",used,total);
+    }else if(e->is_folder)snprintf(size,sizeof(size),"%s",language_container[FOLDER]);
+    else getSizeString(size,e->size);
+    if(e->mtime.year>1970){
+      char d[24],t[24];getDateString(d,date_format,&e->mtime);getTimeString(t,time_format,&e->mtime);
+      if(l.portrait)snprintf(date,sizeof(date),"%s",d);
+      else snprintf(date,sizeof(date),"%s %s",d,t);
+    }else snprintf(date,sizeof(date),"–");
+    drawListCell(l,i,e,i==rel_pos,mark_list.length&&fileListFindEntry(&mark_list,e->name),touch_select,
+                 size,dir_level==0?NULL:date);
   }
 }
 static void browserFileAction(int name){
@@ -988,39 +1071,161 @@ static void browserFileAction(int name){
 static int drag_mode,drag_start_base;
 static float drag_last_y,drag_velocity,drag_fraction;
 static uint64_t drag_time;
-static void scrollToBase(int pos){int step=grid_view?GRID_COLS:1;int visible=grid_view?GRID_COUNT:MIN(MAX_POSITION,(int)((HINT_BAR_TOP-BROWSER_TOP)/FONT_Y_SPACE));int limit=MAX(0,file_list.length-visible);if(grid_view)limit=((limit+step-1)/step)*step;pos=MAX(0,MIN(pos,limit));base_pos=(pos/step)*step;rel_pos=0;last_tap_pos=-1;}
-static float headerSearchX(void){return SHELL_MARGIN_X+(switch2Portrait()?165:220);}
-static float headerViewX(void){return SCREEN_WIDTH-170;}
-
-static float toolbarEdge(int n) { static const float edges[]={0,.17f,.36f,.47f,.58f,.75f,1}; return switch2Portrait()?SCREEN_WIDTH*(n%3)/3.0f:SCREEN_WIDTH*((touch_select)?n/6.0f:edges[n]); }
-static void drawControlHints(void) {
-  // The "Confirm button" setting swaps A and B.
-  int a_confirms = enter_button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE;
-
-  const char *normal[]={"- FTP","R3 Settings","X Copy","Y Paste","L More","R Select"};
-  const char *select[]={"Copy","Move","Rename","Delete","All","Done"};
-  const char *paste[]={"- FTP","R3 Settings","X Copy","Y Paste","L More","R Select"};
-  int pasting=0;
-  vita2d_draw_rectangle(0,HINT_BAR_TOP,SCREEN_WIDTH,SCREEN_HEIGHT-HINT_BAR_TOP,panels[palette]);
-  char info[128]; if(ftpvita_is_initialized()) snprintf(info,sizeof(info),"FTP %s %s:%u",ftpvita_is_recovering()?"RECOVERING":"ACTIVE",vita_ip,(unsigned)vita_port); else snprintf(info,sizeof(info),"FTP Offline");
-  if(ftpvita_is_initialized()) { unsigned clients; uint64_t u,d; ftpvita_metrics_snapshot(&clients,&u,&d); size_t len=strlen(info); snprintf(info+len,sizeof(info)-len," | %u clients",clients); }
-  pgf_draw_text(SHELL_MARGIN_X,HINT_BAR_TOP,ftpvita_is_recovering()?0xFF50A5FF:ftpvita_is_initialized()?0xFF83D49A:DATE_TIME_COLOR,info);
-  char count[64]; snprintf(count,sizeof(count),"%d selected",mark_list.length);
-  if(touch_select) pgf_draw_text(SCREEN_WIDTH-SHELL_MARGIN_X-pgf_text_width(count),HINT_BAR_TOP,accents[palette],count);
-  else if(ftpvita_is_initialized()) { unsigned clients; uint64_t up,down; ftpvita_metrics_snapshot(&clients,&up,&down); uint64_t ur,dr; ftpvita_metrics_rates(&ur,&dr); snprintf(count,sizeof(count),"U %.1f D %.1f MiB/s",(double)ur/1048576.0,(double)dr/1048576.0); if(switch2Portrait()) pgf_draw_text(SHELL_MARGIN_X,HINT_BAR_TOP+20,DATE_TIME_COLOR,count); else if(pgf_text_width(info)+pgf_text_width(count)<SCREEN_WIDTH*(touch_select||pasting?1:.75f)-40) pgf_draw_text(SHELL_MARGIN_X+pgf_text_width(info)+16,HINT_BAR_TOP,DATE_TIME_COLOR,count); }
-  for(int n=0;n<6;n++) { float x=toolbarEdge(n),w=switch2Portrait()?SCREEN_WIDTH/3.0f:toolbarEdge(n+1)-x; float rowoff=switch2Portrait()?(n/3)*50.0f:0; int action=(!touch_select&&!pasting&&switch2Portrait())?(n==2?5:n==4?2:n==5?4:n):n; const char *label=touch_select?select[n]:pasting?paste[n]:normal[action]; unsigned int bg=backgrounds[palette], color=0xFFFFFFFF;
-    if(touch_select) { if(n==0||n==4) bg=0xFF995A23; if(n==1||n==2) { bg=0xFF2CB5E6; color=0xFF202020; } if(n==3) bg=0xFF3434B9; if(n==5) bg=0xFF436932; if(n<4&&(!mark_list.length||(n==2&&mark_list.length!=1))) { bg=backgrounds[palette]; color=0xFFAAAAAA; } }
-    else if(!pasting&&n==0&&ftpvita_is_initialized()) bg=0xFF365E30;
-    if(!touch_select&&!pasting&&action==5) bg=shade(accents[palette],75);
-    if(!touch_select&&action==3&&!copy_list.length)color=0xFF888888;
-    float by=HINT_BAR_TOP+(switch2Portrait()?54+rowoff+(!touch_select&&!pasting&&n==5?24:0):(!touch_select&&!pasting&&n==5?0:34)); float bh=switch2Portrait()?(!touch_select&&!pasting?(n==2?72:n==5?22:46):46):(!touch_select&&!pasting&&n==5?70:34);
-    roundedBox(x+5,by,w-10,bh,8,bg);
-    int special=!touch_select&&!pasting&&action==5;
-    if(special){float sw=(w-20)/3; unsigned int colors[]={0xFFB75D24,0xFF3A3AC7,0xFF35BFEF}; for(int j=0;j<3;j++) roundedBox(x+10+j*sw,by+bh-9,sw,5,2,colors[j]);}
-    pgf_draw_text(x+(w-pgf_text_width(label))/2,by+(bh-(special?12:0)-FONT_Y_SPACE)/2,color,label);
-  }
-
+static void scrollToBase(int pos){
+  zg_scroll(browserLayout(),file_list.length,pos,&base_pos,&rel_pos);
+  last_tap_pos=-1;scroll_count=0;
 }
+static void scrollTouch(ZgLayout l,float y){
+  const int range=zg_max_base(l,file_list.length);
+  const float pct=fmaxf(0,fminf(1,(y-l.files.y)/(float)l.files.h));
+  scrollToBase((int)lroundf(pct*(range/l.cols))*l.cols);
+}
+static void drawBackdrop(ZgLayout l){
+  const unsigned ac=accents[palette],bg=backgrounds[palette],pane=panels[palette];
+  fill((ZgRect){0,0,l.width,l.height},0,glassMix(pane,ac,22),glassMix(bg,0xff0e0805,95));
+  fill((ZgRect){0,0,l.width,l.height*2/3},0,(glassMix(pane,ac,30)&0xffffff)|0x45000000,
+                                      (glassMix(bg,ac,15)&0xffffff));
+}
+static ZillaUsbView usb_view;
+static int usb_owns_sd;
+static uint64_t usb_busy_until;
+static bool usbCanEject(int state){
+  return state==ZUS_STARTING||state==ZUS_WAITING||state==ZUS_LINK||state==ZUS_READY||state==ZUS_TRANSFER;
+}
+static void usbEject(void){
+  usb_busy_until=zillaUsbRequestEject()?0:sceKernelGetProcessTimeWide()+3500000;
+}
+static bool usbEjectBusy(void){return usb_busy_until>sceKernelGetProcessTimeWide();}
+
+static void drawBrowserChrome(ZgLayout l,const char *path,int count,const char *query,int found){
+  const unsigned accent=accents[palette], ink=0xfff8f3ec,sub=0xffe7dacc;
+  glassPanel((ZgRect){16,9,l.width-32,32},11,0,0);
+  fill((ZgRect){23,14,24,22},7,glassMix(accent,0xffffffff,97),accent);
+  roundedBox(28,20,13,10,2,0xff342617);
+  roundedBox(28,18,6,5,2,0xff342617);
+  glassText(53,12,1.14f,ink,"NS2xZilla");
+  if(!l.portrait)glassText(164,16,.72f,sub,"/  SWITCHNEST FILE MANAGER");
+  if(zilla_usb_header_visible(usb_view.state)){
+    const ZgRect usb=zg_header_usb(l);
+    const unsigned led=usb_view.state==ZUS_EJECTED?0xfff6d855:0xff93eb80;
+    glassPanel(usb,9,0,0);
+    roundedBox(usb.x+10,usb.y+8,8,8,4,led);
+    fitText((ZgRect){usb.x+24,usb.y+1,usb.w-29,22},.81f,ink,zilla_usb_label(usb_view.state),0);
+  }
+  Switch2BatteryState battery;
+  if(switch2GetBatteryState(&battery)==0){
+    const ZgRect b=zg_header_battery(l);
+    roundedBox(b.x+b.w,b.y+(b.h-4)/2,3,4,1,sub);
+    roundedBox(b.x,b.y,b.w,b.h,4,sub);
+    roundedBox(b.x+1,b.y+1,b.w-2,b.h-2,3,panels[palette]);
+    const int charge=(b.w-4)*zg_clamp(battery.percent,0,100)/100;
+    if(charge)roundedBox(b.x+2,b.y+2,charge,b.h-4,2,battery.charging?0xff93eb80:
+                         battery.percent<=15?0xff7b81ff:ink);
+    if(battery.charging){
+      /* Draw a dark outline so the bolt is readable over both the
+       * green charge fill and the empty part of the battery. */
+      for(int pass=0;pass<2;pass++)for(int row=0;row<ZG_BOLT_ROWS;row++){
+        const ZgRect bolt=zg_battery_bolt_row(b,row);
+        const int edge=pass==0;
+        vita2d_draw_rectangle(bolt.x-edge,bolt.y-edge,bolt.w+2*edge,bolt.h+2*edge,
+                             edge?0xff180f09:0xff80eaff);
+      }
+    }
+  }
+  glassPanel(l.palette,9,0,0);
+  roundedBox(l.palette.x+10,l.palette.y+10,9,9,5,accent);
+  fitText((ZgRect){l.palette.x+25,l.palette.y+3,l.palette.w-32,25},.83f,ink,switch2ThemeName(palette),0);
+  glassPanel(l.search,9,0,0);
+  roundedBox(l.search.x+10,l.search.y+9,10,10,5,accent);
+  roundedBox(l.search.x+12,l.search.y+11,6,6,3,panels[palette]);
+  roundedBox(l.search.x+18,l.search.y+17,5,2,1,accent);
+  fitText((ZgRect){l.search.x+28,l.search.y+4,l.search.w-61,24},.85f,query[0]?ink:sub,query[0]?query:"Search files",0);
+  if(query[0])fitText(l.clear,.85f,accent,"×",1);
+  glassPanel(l.view,9,1,0);
+  fitText((ZgRect){l.view.x+10,l.view.y+3,l.view.w-19,25},.87f,ink,grid_view?"+  Grid":"+  List",1);
+  const ZgRect pathbar={20,88,l.width-44,32};
+  glassPanel(pathbar,9,0,0);
+  char summary[32];snprintf(summary,sizeof(summary),"%d %s",count,count==1?"item":"items");
+  fitText((ZgRect){pathbar.x+10,pathbar.y+4,pathbar.w-(l.portrait?124:232),25},.92f,ink,path,0);
+  fitText((ZgRect){pathbar.x+pathbar.w-100,pathbar.y+5,91,24},.81f,accent,summary,2);
+  if(!l.portrait)fitText((ZgRect){pathbar.x+pathbar.w-223,pathbar.y+5,119,24},.70f,sub,
+                       query[0]&&!found?"No match":"ZL / ZR   Rotate",2);
+}
+static void drawUsbTransfer(ZgLayout l) {
+  if(usb_view.state!=ZUS_TRANSFER)return;
+  const ZillaUsbProgress p=zilla_usb_progress(usb_view);
+  const int w=l.portrait?l.width-46:612,h=194,x=(l.width-w)/2,y=(l.height-h)/2;
+  const unsigned ac=accents[palette],base=panels[palette],ink=0xfffaf7f0,sub=0xffe6d9cd;
+  vita2d_draw_rectangle(0,0,l.width,l.height,0x91090506);
+  zp_panel(x,y,w,h,16,ac,base);
+  roundedBox(x+21,y+22,5,21,2,ac);
+  const char *title=usb_view.direction==ZUD_TO_PC?"USB transfer  ·  Switch 2 to PC":
+                    usb_view.direction==ZUD_TO_SWITCH?"USB transfer  ·  PC to Switch 2":"USB file operation";
+  fitText((ZgRect){x+34,y+19,w-58,27},1.04f,ink,title,0);
+  fitText((ZgRect){x+22,y+54,w-44,24},.95f,ink,usb_view.name[0]?usb_view.name:p.state,0);
+  const int rail=w-44;
+  zp_progress(x+22,y+94,rail,p.percent<0?0:p.percent,ac,base);
+  if(p.percent<0){
+    const int slide=(int)((usb_view.elapsed_ms/14)%(unsigned)(rail-60));
+    vita2d_glass_fill(x+22+slide,y+94,60,8,4,zp_mix(ac,0xffffffff,45),ac);
+  }
+  fitText((ZgRect){x+22,y+113,rail/2,24},.84f,ink,p.left,0);
+  fitText((ZgRect){x+22+rail/2,y+113,rail/2,24},.84f,ink,p.right,2);
+  const char *help=usbEjectBusy()?"USB busy. Wait for the copy to finish before unplugging.":p.percent==100?"Finishing… keep the cable connected.":
+                             "Leave NS2xZilla open. To cancel, use your computer.";
+  fitText((ZgRect){x+22,y+150,rail,26},.81f,sub,help,0);
+}
+static void drawScrollbar(ZgLayout l,int first,int count){
+  const int range=zg_max_base(l,count);
+  if(!range)return;
+  const int h=l.files.h,thumb=MAX(22,h*l.visible/count);
+  const int y=l.files.y+(h-thumb)*MIN(first,range)/range;
+  roundedBox(l.width-13,l.files.y,5,h,3,panels[palette]);
+  roundedBox(l.width-13,y,5,thumb,3,accents[palette]);
+}
+static void drawControlHints(void){
+  const ZgLayout l=browserLayout();
+  const unsigned ink=0xfff8f3ec,sub=0xffe1d3c4,ac=accents[palette];
+  const char *normal[]={"FTP","R3 Settings","X Copy","Y Paste","L More","R Select"};
+  const char *select[]={"Copy","Move","Rename","Delete","All","Done"};
+  const int running=ftpvita_is_initialized(), recovering=running&&ftpvita_is_recovering();
+  glassPanel((ZgRect){16,l.dialogTop,l.width-32,l.height-l.dialogTop-8},12,0,0);
+  roundedBox(27,l.dialogTop+12,7,7,3,running?(recovering?0xff61bfff:0xff9fdf77):0xff8e8277);
+  char info[112],count[64]="",rates[64]="";
+  if(running){
+    unsigned clients;uint64_t up,down,ur,dr;
+    ftpvita_metrics_snapshot(&clients,&up,&down);ftpvita_metrics_rates(&ur,&dr);
+    snprintf(info,sizeof(info),"FTP %s  %s:%u  ·  %u %s",recovering?"reconnecting":"active",
+             vita_ip,(unsigned)vita_port,clients,clients==1?"client":"clients");
+    snprintf(rates,sizeof(rates),"↑ %.1f  ↓ %.1f MiB/s",(double)ur/1048576.0,(double)dr/1048576.0);
+    if(!l.portrait)snprintf(count,sizeof(count),"%s",rates);
+  }else snprintf(info,sizeof(info),"FTP offline");
+  if(mark_list.length||touch_select)snprintf(count,sizeof(count),"%d selected",mark_list.length);
+  if(usb_view.state==ZUS_EJECTING){
+    fitText((ZgRect){43,l.dialogTop+5,l.width-67,25},.92f,ink,"Ejecting Bottom USB…",0);
+    fitText((ZgRect){43,l.dialogTop+33,l.width-67,27},.86f,sub,"Keep the cable connected for now.",0);
+    return;
+  }
+  if(usb_owns_sd){
+    const char *link=usb_view.max_packet>=1024?"USB 3 SuperSpeed":"USB file access";
+    fitText((ZgRect){43,l.dialogTop+5,l.width-67,25},.92f,ink,link,0);
+    fitText((ZgRect){43,l.dialogTop+33,l.width-67,27},.86f,sub,
+            usbEjectBusy()?"USB busy. Finish the copy and try again.":"Press (−) to safely eject USB    ·    R3  Settings",0);
+    return;
+  }
+  if(usbEjectBusy())snprintf(info,sizeof(info),"USB busy. Finish the copy and try again.");
+  fitText((ZgRect){43,l.dialogTop+4,l.width-(l.portrait?176:242),24},.81f,ink,info,0);
+  fitText((ZgRect){l.width-(l.portrait?126:192),l.dialogTop+4,l.portrait?99:164,24},.78f,sub,count,2);
+  if(l.portrait&&rates[0])fitText((ZgRect){43,l.dialogTop+24,l.width-67,22},.76f,sub,rates,0);
+  for(int n=0;n<6;n++){
+    const ZgRect r=zg_action(l,n);
+    const int disabled=touch_select?(n<4&&(!mark_list.length||(n==2&&mark_list.length!=1))):(n==3&&!copy_list.length);
+    glassPanel(r,8,!disabled&&(n==5||(!touch_select&&n==0&&running)),touch_select&&n==3&&!disabled);
+    fitText((ZgRect){r.x+5,r.y+(l.portrait?6:5),r.w-10,23},.91f,disabled?0xff9f9388:n==5?ac:ink,
+            touch_select?select[n]:n==0&&usbCanEject(usb_view.state)?"Press (−) to eject":normal[n],1);
+  }
+}
+
 #endif
 
 int browserMain() {
@@ -1057,7 +1262,9 @@ int browserMain() {
 #ifdef __SWITCH2__
   char theme_pref='3'; ReadFile(THEME_PREF,&theme_pref,1); palette=theme_pref>='0'&&theme_pref<='7'?theme_pref-'0':3; applyPalette();
   char view_pref='1'; ReadFile(VIEW_PREF,&view_pref,1); grid_view=view_pref=='1';
-  if(grid_view) gridFocus(base_pos+rel_pos);
+  browserFocus(base_pos+rel_pos);
+  int local_lease=0;
+  unsigned usb_revision=0;
 #endif
 
   while (1) {
@@ -1067,10 +1274,41 @@ int browserMain() {
     // HOME's "close software": nested viewers have already returned.
     if (switch2QuitRequested())
       break;
+    if(!local_lease)local_lease=zillaUsbTryLocal();
+    usb_owns_sd=!local_lease;
+    settingsMenuUsbLock(usb_owns_sd);
+    const int usb_state=zillaUsbView().state;
+    if(pressed_pad[PAD_SELECT]&&(usb_owns_sd||((browserHasFocus()||getSettingsMenuStatus()!=SETTINGS_MENU_CLOSED)&&!isImeDialogRunning())) &&
+       (usbCanEject(usb_state)||usb_state==ZUS_EJECTING)){
+      pressed_pad[PAD_SELECT]=0;
+      if(usbCanEject(usb_state))usbEject();
+    }
+    if(usb_owns_sd){
+      // Use the cached file list while Explorer owns the SD session.
+      // Scrolling only moves the in-memory selection; no files are opened.
+      float x,y;
+      const int gesture=switch2TakeTap(&x,&y);
+      extern int switch2TakeRotation(void),switch2TakeRoot(void),switch2TakeFileAction(void);
+      switch2TakeRotation();switch2TakeRoot();switch2TakeFileAction();
+      drag_mode=0;drag_velocity=0;last_tap_pos=-1;
+      if(getSettingsMenuStatus()!=SETTINGS_MENU_CLOSED){
+        if(gesture==1)settingsMenuTap(x,y);
+        settingsMenuCtrl();
+      }else if(usb_state!=ZUS_TRANSFER){
+        if(pressed_pad[PAD_START])openSettingsMenu();
+        if(hold_pad[PAD_DOWN]||hold2_pad[PAD_LEFT_ANALOG_DOWN])browserFocus(base_pos+rel_pos+browserLayout().cols);
+        if(hold_pad[PAD_UP]||hold2_pad[PAD_LEFT_ANALOG_UP])browserFocus(base_pos+rel_pos-browserLayout().cols);
+      }
+    }else{
 #endif
 
     int refresh = REFRESH_MODE_NONE;
 #ifdef __SWITCH2__
+    unsigned revision=zillaUsbRevision();
+    if(revision!=usb_revision){
+      usb_revision=revision;
+      refresh=REFRESH_MODE_NORMAL;
+    }
     float tx, ty;
     int gesture=switch2TakeTap(&tx,&ty);
     extern int switch2KeyboardActive(void);extern void switch2KeyboardInput(int,float,float);extern void switch2DrawKeyboard(void);
@@ -1111,24 +1349,71 @@ int browserMain() {
     float dt=drag_time?MIN(.05f,(now_drag-drag_time)/1000000.0f):.016f;drag_time=now_drag;
     if(!browserHasFocus()||isImeDialogRunning()||root||rotation){drag_mode=0;drag_velocity=0;}
     else if(active&&sy0>=BROWSER_TOP&&sy0<HINT_BAR_TOP){
-      int step=grid_view?GRID_COLS:1;float rowh=grid_view?GRID_H:FONT_Y_SPACE;
+      const ZgLayout l=browserLayout();
+      int step=l.cols;float rowh=grid_view?l.files.h/l.rows:ZG_ROW;
       if(!drag_mode&&(sx0>=SCREEN_WIDTH-20||moved)){drag_mode=sx0>=SCREEN_WIDTH-20?2:1;drag_start_base=base_pos;drag_last_y=sy0;drag_velocity=0;drag_fraction=0;}
-      if(drag_mode==2){int visible=grid_view?GRID_COUNT:MIN(MAX_POSITION,(int)((HINT_BAR_TOP-BROWSER_TOP)/FONT_Y_SPACE));scrollToBase((int)(MAX(0.0f,MIN(1.0f,(cy-BROWSER_TOP)/(HINT_BAR_TOP-BROWSER_TOP)))*MAX(0,file_list.length-visible)+step-1));}
+      if(drag_mode==2)scrollTouch(l,cy);
       else if(drag_mode==1){scrollToBase(drag_start_base+(int)((sy0-cy)/rowh)*step);if(dt>.001f)drag_velocity=.65f*drag_velocity+.35f*(drag_last_y-cy)/rowh/dt;drag_last_y=cy;}
     }else if(!active){if(drag_mode){gesture=0;if(drag_mode==2)drag_velocity=0;drag_mode=0;drag_fraction=0;}
       if(gesture||pressed_pad[PAD_UP]||pressed_pad[PAD_DOWN]||pressed_pad[PAD_ENTER]||pressed_pad[PAD_CANCEL])drag_velocity=0;
-      if(fabsf(drag_velocity)>.25f){drag_fraction+=drag_velocity*dt;int rows=(int)drag_fraction;if(rows){scrollToBase(base_pos+rows*(grid_view?GRID_COLS:1));drag_fraction-=rows;}drag_velocity*=1.0f-MIN(.9f,dt*7);}
+      if(fabsf(drag_velocity)>.25f){drag_fraction+=drag_velocity*dt;int rows=(int)drag_fraction;if(rows){scrollToBase(base_pos+rows*browserLayout().cols);drag_fraction-=rows;}drag_velocity*=1.0f-MIN(.9f,dt*7);}
     }
-    if (gesture && browserHasFocus()) {
-      if(gesture==1 && ty>=HINT_BAR_TOP+(switch2Portrait()?54:34) || (gesture==1&&!switch2Portrait()&&!touch_select&&ty>=HINT_BAR_TOP&&tx>=toolbarEdge(5)) && tx>=0 && tx<SCREEN_WIDTH) { int slot=0; if(switch2Portrait()) slot=MIN(2,(int)(tx*3/SCREEN_WIDTH))+(ty>=HINT_BAR_TOP+104?3:0); else while(slot<5 && tx>=toolbarEdge(slot+1)) slot++; if(switch2Portrait()&&!touch_select) slot=slot==2|| (slot==5&&ty<HINT_BAR_TOP+128)?5:slot==4?2:slot==5?4:slot; if(touch_select) { if(slot==5) { touch_select=0; fileListEmpty(&mark_list); } else if(slot==4) { fileListEmpty(&mark_list); for(FileListEntry *e=file_list.head;e;e=e->next) if(strcmp(e->name,DIR_UP)!=0 && dir_level>0) fileListAddEntry(&mark_list,fileListCopyEntry(e),SORT_NONE); } else if(mark_list.length>0 && dir_level>0) { setFocusOnFilename(mark_list.head->name); setContextMenuMainVisibilities(); int names[]={COPY,MOVE,RENAME,DELETE}; for(int j=0;j<context_menu_main.n_entries;j++) if(context_menu_main.entries[j].name==names[slot] && context_menu_main.entries[j].visibility==CTX_VISIBLE && (slot!=2 || mark_list.length==1)) { context_menu_main.callback(j,context_menu_main.context); if(slot<2) { touch_select=0; fileListEmpty(&mark_list); } break; } } } else { int keys[]={PAD_SELECT,PAD_START,PAD_CANCEL,PAD_ENTER,PAD_TRIANGLE,PAD_SQUARE}; if(slot==2)browserFileAction(COPY);else if(slot==3)browserFileAction(PASTE);else if(slot==5)touch_select=1;else pressed_pad[keys[slot]]=1; } last_tap_pos=-1; }
-      else if(gesture==1 && ty>=PATH_Y && ty<PATH_Y+52 && tx>=SHELL_MARGIN_X && tx<headerSearchX()-6) { nextPalette(); }
-      else if(gesture==1&&tx>=SCREEN_WIDTH-20&&ty>=BROWSER_TOP&&ty<HINT_BAR_TOP){int visible=grid_view?GRID_COUNT:MIN(MAX_ENTRIES,(int)((HINT_BAR_TOP-BROWSER_TOP)/FONT_Y_SPACE));int pos=(int)((ty-BROWSER_TOP)/(HINT_BAR_TOP-BROWSER_TOP)*MAX(0,file_list.length-visible));base_pos=grid_view?(pos/GRID_COLS)*GRID_COLS:pos;rel_pos=0;last_tap_pos=-1;}
-      else if(gesture>=3) { int pos=base_pos+rel_pos+(gesture==3?1:-1)*(grid_view?GRID_COLS:4); if(grid_view) gridFocus(pos); else if(file_list.length>0) { pos=MAX(0,MIN(pos,file_list.length-1)); base_pos=MAX(0,MIN(pos,MAX(0,file_list.length-MAX_ENTRIES))); rel_pos=pos-base_pos; } last_tap_pos=-1; }
-      else if(gesture==1 && ty>=PATH_Y+10 && ty<PATH_Y+41 && tx>=headerSearchX() && tx<headerViewX()) { if(tx>=headerViewX()-35){search_query[0]=0;search_found=0;}else search_pending=initImeDialog("Search files",search_query,30,0,0,0)>=0;last_tap_pos=-1; }
-      else if(gesture==1 && tx>=headerViewX() && tx<SCREEN_WIDTH && ty>=START_Y-FONT_Y_SPACE && ty<START_Y+36) { last_tap_pos=-1; }
-      else if(tx>=SHELL_MARGIN_X && tx<SCREEN_WIDTH-SHELL_MARGIN_X && ty>=BROWSER_TOP && ty<BROWSER_TOP+(grid_view?GRID_ROWS*GRID_H:MAX_ENTRIES*FONT_Y_SPACE)) {
-        int row=grid_view ? (int)((ty-BROWSER_TOP)/GRID_H)*GRID_COLS+(int)((tx-SHELL_MARGIN_X)/GRID_W) : (int)((ty-BROWSER_TOP)/FONT_Y_SPACE);
-        if((!grid_view || (int)((tx-SHELL_MARGIN_X)/GRID_W)<GRID_COLS) && ty<HINT_BAR_TOP && row>=0 && row<(grid_view?GRID_COUNT:MAX_POSITION) && base_pos+row<file_list.length) { rel_pos=row; scroll_count=0; scroll_x=FILE_X; int pos=base_pos+row; uint64_t now=sceKernelGetProcessTimeWide(); if(gesture==2) { pressed_pad[PAD_TRIANGLE]=1; last_tap_pos=-1; } else if(touch_select) { FileListEntry *selected=fileListGetNthEntry(&file_list,pos); if(selected && strcmp(selected->name,DIR_UP)!=0) pressed_pad[PAD_SQUARE]=1; last_tap_pos=-1; } else if(last_tap_pos==pos && now-last_tap_time<350000) { pressed_pad[PAD_ENTER]=1; last_tap_pos=-1; } else { last_tap_pos=pos; last_tap_time=now; } }
+    if(gesture && browserHasFocus()){
+      const ZgLayout l=browserLayout();
+      const int slot=gesture==1?zg_action_at(l,tx,ty):-1;
+      if(slot>=0){
+        if(touch_select){
+          if(slot==5){touch_select=0;fileListEmpty(&mark_list);}
+          else if(slot==4){
+            fileListEmpty(&mark_list);
+            for(FileListEntry *e=file_list.head;e;e=e->next)
+              if(strcmp(e->name,DIR_UP)!=0&&dir_level>0)fileListAddEntry(&mark_list,fileListCopyEntry(e),SORT_NONE);
+          }else if(mark_list.length>0&&dir_level>0){
+            setFocusOnFilename(mark_list.head->name);
+            setContextMenuMainVisibilities();
+            const int names[]={COPY,MOVE,RENAME,DELETE};
+            for(int j=0;j<context_menu_main.n_entries;j++)
+              if(context_menu_main.entries[j].name==names[slot]&&context_menu_main.entries[j].visibility==CTX_VISIBLE&&
+                 (slot!=2||mark_list.length==1)){
+                context_menu_main.callback(j,context_menu_main.context);
+                if(slot<2){touch_select=0;fileListEmpty(&mark_list);}
+                break;
+              }
+          }
+        }else{
+          const int keys[]={PAD_SELECT,PAD_START,PAD_CANCEL,PAD_ENTER,PAD_TRIANGLE,PAD_SQUARE};
+          if(slot==0&&zillaUsbView().state==ZUS_EJECTING){/* wait for teardown */}
+          else if(slot==0&&usbCanEject(zillaUsbView().state))usbEject();
+          else if(slot==2)browserFileAction(COPY);
+          else if(slot==3)browserFileAction(PASTE);
+          else if(slot==5)touch_select=1;
+          else pressed_pad[keys[slot]]=1;
+        }
+        last_tap_pos=-1;
+      }else if(gesture==1&&zg_hit(l.palette,tx,ty))nextPalette();
+      else if(gesture==1&&zg_hit(l.view,tx,ty))changeView(!grid_view);
+      else if(gesture==1&&tx>=SCREEN_WIDTH-20&&ty>=l.files.y&&ty<l.files.y+l.files.h)scrollTouch(l,ty);
+      else if(gesture>=3){
+        browserFocus(base_pos+rel_pos+(gesture==3?1:-1)*(grid_view?l.cols:4));
+        last_tap_pos=-1;scroll_count=0;
+      }else if(gesture==1&&zg_hit(l.search,tx,ty)){
+        if(search_query[0]&&zg_hit(l.clear,tx,ty)){search_query[0]=0;search_found=0;}
+        else search_pending=initImeDialog("Search files",search_query,30,0,0,0)>=0;
+        last_tap_pos=-1;
+      }else{
+        const int row=zg_hit_row(l,grid_view,file_list.length,base_pos,tx,ty);
+        if(row>=0){
+          rel_pos=row;scroll_count=0;scroll_x=FILE_X;
+          const int pos=base_pos+row;
+          const uint64_t now=sceKernelGetProcessTimeWide();
+          if(gesture==2){pressed_pad[PAD_TRIANGLE]=1;last_tap_pos=-1;}
+          else if(touch_select){
+            FileListEntry *selected=fileListGetNthEntry(&file_list,pos);
+            if(selected&&strcmp(selected->name,DIR_UP)!=0)pressed_pad[PAD_SQUARE]=1;
+            last_tap_pos=-1;
+          }else if(last_tap_pos==pos&&now-last_tap_time<350000){pressed_pad[PAD_ENTER]=1;last_tap_pos=-1;}
+          else{last_tap_pos=pos;last_tap_time=now;}
+        }
       }
     }
 #endif
@@ -1179,63 +1464,29 @@ int browserMain() {
     }
 
  #ifdef __SWITCH2__
-    if(grid_view) gridFocus(base_pos+rel_pos);
+      if((browserHasFocus()||getSettingsMenuStatus()!=SETTINGS_MENU_CLOSED)&&
+         !isImeDialogRunning()&&!isMessageDialogRunning()&&
+         !search_pending&&!isInArchive()&&!ftpvita_owns_sd()){
+        zillaUsbEndLocal();
+        local_lease=0;
+      }
+    }
+    browserFocus(base_pos+rel_pos);
 #endif
     // Start drawing
     startDrawing(bg_browser_image);
 #ifdef __SWITCH2__
-    vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,backgrounds[palette]);
-#endif
-
-    // Draw
-    #ifdef __SWITCH2__
-    drawShellInfo(NULL);
+    usb_view=zillaUsbView();
+    const ZgLayout l=browserLayout();
+    drawBackdrop(l);
+    drawBrowserChrome(l,file_list.path,MAX(0,file_list.length-(dir_level>0)),search_query,search_found);
+    if(grid_view)drawGrid();else drawGlassList();
+    drawScrollbar(l,base_pos,file_list.length);
+    if(browserHasFocus())drawControlHints();
 #else
     drawShellInfo(file_list.path);
-#endif
-#ifdef __SWITCH2__
-    float hy=PATH_Y+10;
-    vita2d_draw_rectangle(0,hy,SCREEN_WIDTH,FONT_Y_SPACE,panels[palette]);
-    
-    vita2d_enable_clipping();vita2d_set_clip_rectangle(SHELL_MARGIN_X,hy,headerSearchX()-8,hy+31);pgf_draw_text(SHELL_MARGIN_X+3,hy+3,accents[palette],switch2ThemeName(palette));vita2d_disable_clipping();
-    float sx=headerSearchX(),vx=headerViewX();
-    roundedBox(sx,hy,vx-sx-6,31,8,accents[palette]);roundedBox(sx+2,hy+2,vx-sx-10,27,6,backgrounds[palette]);
-    vita2d_enable_clipping();vita2d_set_clip_rectangle(sx+30,hy,vx-35,hy+31);
-    if(search_query[0])pgf_draw_text(sx+30,hy+3,0xFFFFFFFF,search_query);else pgf_draw_text(sx+30,hy+3,0xFFFFFFFF,"Search files...");
-    vita2d_disable_clipping();
-    pgf_draw_text(vx-30,hy+3,0xFFFFFFFF,"X");
-    char count_text[40];snprintf(count_text,sizeof(count_text),"%d items",MAX(0,file_list.length-(dir_level>0?1:0)));
-    float info_y=PATH_Y+57, path_x=SHELL_MARGIN_X+pgf_text_width(count_text)+18;
-    pgf_draw_text(SHELL_MARGIN_X,info_y,DATE_TIME_COLOR,count_text);
-    vita2d_enable_clipping();vita2d_set_clip_rectangle(path_x,info_y,SCREEN_WIDTH-SHELL_MARGIN_X,info_y+FONT_Y_SPACE);
-    const char *shown=file_list.path;while(*shown&&pgf_text_width(shown)>SCREEN_WIDTH-SHELL_MARGIN_X-path_x-20){shown++;while(((unsigned char)*shown&0xc0)==0x80)shown++;}
-    if(shown!=file_list.path){pgf_draw_text(path_x,info_y,PATH_COLOR,"...");path_x+=pgf_text_width("...");}
-    pgf_draw_text(path_x,info_y,PATH_COLOR,shown);vita2d_disable_clipping();
-    roundedBox(sx+9,hy+8,12,12,6,accents[palette]);roundedBox(sx+11,hy+10,8,8,4,backgrounds[palette]);vita2d_draw_rectangle(sx+19,hy+19,5,3,accents[palette]);
-    for(int b=0;b<2;b++){float y=PATH_Y+b*26;
-      roundedBox(vx,y,SCREEN_WIDTH-vx-SHELL_MARGIN_X,26,5,panels[palette]);
-      const char *label=b?"ZL/ZR Rotate":"+ Grid/List";
-      pgf_draw_text(vx+25,y,0xffffffff,label);
-      if(!b&&!grid_view){for(int j=0;j<3;j++)vita2d_draw_rectangle(vx+7,y+5+j*5,13,3,accents[palette]);}
-      else if(!b){for(int j=0;j<4;j++)vita2d_draw_rectangle(vx+7+(j%2)*6,y+5+(j/2)*6,4,4,accents[palette]);}
-      else {roundedBox(vx+6,y+4,14,14,7,accents[palette]);roundedBox(vx+8,y+6,10,10,5,panels[palette]);vita2d_draw_rectangle(vx+14,y+3,6,5,accents[palette]);}
-    }
-#endif
-#ifdef __SWITCH2__
-    {int visible=grid_view?GRID_COUNT:MIN(MAX_ENTRIES,(int)((HINT_BAR_TOP-BROWSER_TOP)/FONT_Y_SPACE));float h=HINT_BAR_TOP-BROWSER_TOP-6;
-    if(file_list.length>visible){float thumb=MAX(24,h*visible/file_list.length);float y=BROWSER_TOP+(h-thumb)*MIN(1.0f,(float)base_pos/MAX(1,file_list.length-visible));roundedBox(SCREEN_WIDTH-12,BROWSER_TOP,8,h,4,panels[palette]);roundedBox(SCREEN_WIDTH-12,y,8,thumb,4,accents[palette]);}}
-#else
-    drawScrollBar(base_pos, file_list.length);
-#endif
-#ifdef __SWITCH2__
-    if (browserHasFocus())
-      drawControlHints();
-#endif
-
-    // Draw
-#ifdef __SWITCH2__
-    if(grid_view) drawGrid(); else
-#endif
+    drawScrollBar(base_pos,file_list.length);
+    // Draw legacy Vita list
     {
     FileListEntry *file_entry = fileListGetNthEntry(&file_list, base_pos);
     if (file_entry) {
@@ -1419,6 +1670,7 @@ int browserMain() {
     }
 
     }
+#endif
     // Draw
     drawSettingsMenu();
     drawContextMenu();
@@ -1429,10 +1681,17 @@ int browserMain() {
 
     // End drawing
 #ifdef __SWITCH2__
+    extern void switch2DrawKeyboard(void);
     switch2DrawKeyboard();
+    drawUsbTransfer(browserLayout());
 #endif
     endDrawing();
   }
+
+#ifdef __SWITCH2__
+  zillaUsbStop();
+  if(local_lease)zillaUsbEndLocal();
+#endif
 
   // Empty lists
   fileListEmpty(&copy_list);

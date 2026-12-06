@@ -40,6 +40,7 @@ void setContextMenuMode(int mode) {
 }
 
 #ifdef __SWITCH2__
+#include "zilla_popup.h"
 /* Added for Switch 2: hidden entries (the Vita-only actions) take no row.
    The rows below a hidden entry move up, and so does a submenu opened from
    such a row; the blank rows between groups stay. */
@@ -109,9 +110,16 @@ void drawContextMenu() {
   if (ctx_menu_mode != CONTEXT_MENU_CLOSED) {
 #ifdef __SWITCH2__
     float left=SCREEN_WIDTH-ctx_cur_menu_width;
-    vita2d_draw_rectangle(left,0,ctx_cur_menu_width,SCREEN_HEIGHT,CONTEXT_MENU_COLOR);
-    if(cur_ctx->parent) vita2d_draw_rectangle(left+cur_ctx->parent->max_width,0,cur_ctx->max_width,SCREEN_HEIGHT,CONTEXT_MENU_MORE_COLOR);
-    vita2d_draw_rectangle(left,0,2,SCREEN_HEIGHT,CONTEXT_MENU_FOCUS_COLOR);
+    vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0x65090506);
+    const float mainW=cur_ctx->parent?cur_ctx->parent->max_width:ctx_cur_menu_width;
+    if(ctx_cur_menu_width>8){
+      zp_panel(left+3,10,mainW-6,SCREEN_HEIGHT-20,13,CONTEXT_MENU_FOCUS_COLOR,CONTEXT_MENU_COLOR);
+      pgf_draw_text(left+CONTEXT_MENU_MARGIN,27,CONTEXT_MENU_FOCUS_COLOR,"File actions");
+    }
+    if(cur_ctx->parent&&ctx_cur_menu_width>mainW+8){
+      zp_panel(left+mainW+3,10,cur_ctx->max_width-6,SCREEN_HEIGHT-20,13,CONTEXT_MENU_FOCUS_COLOR,CONTEXT_MENU_COLOR);
+      pgf_draw_text(left+mainW+CONTEXT_MENU_MARGIN,27,CONTEXT_MENU_FOCUS_COLOR,"More actions");
+    }
 #else
     if (!cur_ctx->parent) {
       vita2d_draw_texture_part(context_image, SCREEN_WIDTH - ctx_cur_menu_width, 0.0f, 0.0f, 0.0f, ctx_cur_menu_width, SCREEN_HEIGHT);
@@ -147,7 +155,8 @@ void drawContextMenu() {
         color = 0xFFAAAAAA;
 
 #ifdef __SWITCH2__
-      if(i==ctx->sel && ctx->entries[i].visibility==CTX_VISIBLE) vita2d_draw_rectangle(SCREEN_WIDTH-ctx_cur_menu_width+4,y,ctx->max_width-8,FONT_Y_SPACE,0xFF383838);
+      if(i==ctx->sel && ctx->entries[i].visibility==CTX_VISIBLE)
+        zp_chip(left+8,y,ctx->max_width-16,FONT_Y_SPACE,CONTEXT_MENU_FOCUS_COLOR,CONTEXT_MENU_COLOR,!cur_ctx->parent);
       if(ctx->entries[i].name==DELETE && ctx->entries[i].visibility==CTX_VISIBLE) color=0xFF8888FF;
 #endif
       // Draw entry text
@@ -191,6 +200,11 @@ void drawContextMenu() {
         if (cur_ctx->entries[i].visibility == CTX_INVISIBLE)
           color = 0xFFAAAAAA;
 
+#ifdef __SWITCH2__
+        if(i==cur_ctx->sel&&cur_ctx->entries[i].visibility==CTX_VISIBLE)
+          zp_chip(left+ctx->max_width+8,y,cur_ctx->max_width-16,FONT_Y_SPACE,
+                  CONTEXT_MENU_FOCUS_COLOR,CONTEXT_MENU_COLOR,1);
+#endif
         // Draw entry text
         pgf_draw_text(SCREEN_WIDTH - ctx_cur_menu_width + ctx->max_width + CONTEXT_MENU_MARGIN, y, color, language_container[cur_ctx->entries[i].name]);
       }

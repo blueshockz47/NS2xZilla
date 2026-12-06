@@ -31,6 +31,7 @@
 
 #ifdef __SWITCH2__
 #include <switch2_platform.h>
+#include "zilla_usb_display.h"
 
 static void exitShell();
 #else
@@ -113,6 +114,24 @@ SettingsMenuEntry vitashell_settings_menu_entries[] = {
 };
 
 static SettingsMenu settings_menu;
+#ifdef __SWITCH2__
+enum { SET_USB, SET_THEMES, SET_EXIT, SET_COUNT };
+static int theme_page,theme_focus,settings_focus,usb_locked;
+static const char *usb_notice;
+void settingsMenuUsbLock(int locked){
+  if(locked&&!usb_locked){theme_page=0;settings_focus=SET_USB;usb_notice=NULL;}
+  usb_locked=locked;
+}
+static void toggleUsb(void){
+  const int state=zillaUsbView().state;
+  usb_notice=NULL;
+  if(state==ZUS_EJECTING)return;
+  if(state==ZUS_OFF||state==ZUS_EJECTED||state==ZUS_ERROR){
+    if(ftpvita_owns_sd())return;
+    (void)zillaUsbStart();
+  }else if(!zillaUsbRequestEject())usb_notice="USB busy. Finish the copy and try again.";
+}
+#endif
 
 #ifdef __SWITCH2__
 static void applyEnterButton() {
@@ -209,6 +228,11 @@ void openSettingsMenu() {
   settings_menu.entry_sel = 0;
   settings_menu.option_sel = 0;
 
+#ifdef __SWITCH2__
+  theme_page=0;
+  settings_focus=SET_USB;
+  usb_notice=NULL;
+#else
   // Get current theme
   if (theme_name)
     free(theme_name);
@@ -220,7 +244,7 @@ void openSettingsMenu() {
 
   int i;
   for (i = 0; i < (sizeof(main_settings) / sizeof(SettingsMenuOption)); i++) {
-    if (main_settings[i].name == VITASHELL_SETTINGS_THEME && main_settings[i].value != &switch2_orientation) {
+    if (main_settings[i].name == VITASHELL_SETTINGS_THEME) {
       theme_index = i;
       break;
     }
@@ -260,11 +284,13 @@ void openSettingsMenu() {
   }
 
   changed = 0;
+#endif
 }
 
 void closeSettingsMenu() {
   settings_menu.status = SETTINGS_MENU_CLOSING;
 
+#ifndef __SWITCH2__
   // Save settings
   if (changed) {
     saveSettingsConfig();
@@ -276,6 +302,7 @@ void closeSettingsMenu() {
     theme_entries[0].value = (void *)&theme_name;
     }
   }
+#endif
 }
 
 int getSettingsMenuStatus() {
@@ -283,20 +310,33 @@ int getSettingsMenuStatus() {
 }
 
 #ifdef __SWITCH2__
+#include "zilla_popup.h"
 extern const char *switch2ThemeName(int);
 extern unsigned int switch2ThemeColor(int);
 extern int switch2ThemeIndex(void);
 extern void switch2SetTheme(int);
-static int theme_page,theme_focus,settings_focus;
+static float settingsPanelH(void){return theme_page?340.0f:300.0f;}
+static void settingsActivate(int row){
+  if(row==SET_USB)toggleUsb();
+  else if(!usb_locked){
+    if(row==SET_THEMES){theme_page=1;theme_focus=switch2ThemeIndex();}
+    else if(row==SET_EXIT)exitShell();
+  }
+}
 static float settingsPanelX(void){return 24.0f;}
-static float settingsPanelY(void){return (SCREEN_HEIGHT-(theme_page?340.0f:220.0f))/2;}
+static float settingsPanelY(void){return (SCREEN_HEIGHT-settingsPanelH())/2;}
 void settingsMenuTap(float tx,float ty){
   if(settings_menu.status!=SETTINGS_MENU_OPENED && settings_menu.status!=SETTINGS_MENU_OPENING) return;
   float x=settingsPanelX(),y=settingsPanelY();
-  if(tx<x||tx>SCREEN_WIDTH-x||ty<y||ty>y+(theme_page?340:220)){closeSettingsMenu();return;}
+  if(tx<x||tx>SCREEN_WIDTH-x||ty<y||ty>y+settingsPanelH()){closeSettingsMenu();return;}
   if(theme_page){if(ty>=y+45&&ty<y+285){int col=tx<SCREEN_WIDTH/2?0:1;int row=(int)((ty-y-45)/60);theme_focus=row*2+col;switch2SetTheme(theme_focus);}else if(ty>=y+290)theme_page=0;}
-  else if(ty>=y+45&&ty<y+105){theme_page=1;theme_focus=switch2ThemeIndex();}
-  else if(ty>=y+110&&ty<y+165)exitShell();
+  else for(int i=0;i<SET_COUNT;i++){
+    const float top=y+45+i*65;
+    if(ty>=top&&ty<top+55){
+      if(!usb_locked||i==SET_USB){settings_focus=i;settingsActivate(i);}
+      break;
+    }
+  }
 }
 #endif
 void drawSettingsMenu() {
@@ -323,13 +363,54 @@ void drawSettingsMenu() {
 
   // Draw settings menu
 #ifdef __SWITCH2__
-  vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0x99000000);
-  float px=settingsPanelX(),py=settingsPanelY();
-  vita2d_draw_rectangle(px,py,SCREEN_WIDTH-2*px,theme_page?340:220,SETTINGS_MENU_COLOR);
-  pgf_draw_text(px+12,py+12,SETTINGS_MENU_TITLE_COLOR,theme_page?"NS2xZilla Themes":"Settings");
-  if(theme_page){float w=(SCREEN_WIDTH-2*px-24)/2;for(int i=0;i<8;i++){float x=px+8+(i%2)*(w+8),y=py+45+(i/2)*60;vita2d_draw_rectangle(x,y,w,54,i==theme_focus?switch2ThemeColor(i):SETTINGS_MENU_FOCUS_COLOR);vita2d_draw_rectangle(x+3,y+3,w-6,48,SETTINGS_MENU_COLOR);vita2d_draw_rectangle(x+10,y+12,24,24,switch2ThemeColor(i));pgf_draw_text(x+42,y+14,0xffffffff,switch2ThemeName(i));if(i==switch2ThemeIndex())pgf_draw_text(x+w-24,y+14,0xffffffff,"*");}}
-  else {for(int i=0;i<2;i++){float y=py+45+i*65;vita2d_draw_rectangle(px+8,y,SCREEN_WIDTH-2*px-16,55,i==settings_focus?SETTINGS_MENU_FOCUS_COLOR:SETTINGS_MENU_COLOR);pgf_draw_text(px+20,y+6,0xffffffff,i?"Exit NS2xZilla":"NS2xZilla Themes");if(!i)pgf_draw_text(px+20,y+29,SETTINGS_MENU_OPTION_COLOR,switch2ThemeName(switch2ThemeIndex()));}}
-  float fy=py+(theme_page?300:180);vita2d_draw_rectangle(px+12,fy,25,25,0xff45a622);pgf_draw_text(px+18,fy,0xffffffff,"A");pgf_draw_text(px+45,fy,0xffffffff,"Open / Select");vita2d_draw_rectangle(SCREEN_WIDTH/2+12,fy,25,25,0xff4040dc);pgf_draw_text(SCREEN_WIDTH/2+18,fy,0xffffffff,"B");pgf_draw_text(SCREEN_WIDTH/2+45,fy,0xffffffff,"Back");
+  vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0x91090506);
+  const float px=settingsPanelX(),py=settingsPanelY(),pw=SCREEN_WIDTH-2*px;
+  const unsigned ac=switch2ThemeColor(switch2ThemeIndex()),base=SETTINGS_MENU_COLOR;
+  zp_panel(px,py,pw,settingsPanelH(),16,ac,base);
+  pgf_draw_text(px+16,py+12,ac,theme_page?"NS2xZilla Themes":"Settings");
+  if(theme_page){
+    const float w=(pw-24)/2;
+    for(int i=0;i<8;i++){
+      const float x=px+8+(i%2)*(w+8),y=py+45+(i/2)*60;
+      zp_chip(x,y,w,54,ac,base,i==theme_focus);
+      const unsigned swatch=switch2ThemeColor(i);
+      vita2d_glass_fill(x+10,y+12,24,24,8,zp_mix(swatch,0xffffffff,78),swatch);
+      pgf_draw_text(x+42,y+14,0xffffffff,switch2ThemeName(i));
+      if(i==switch2ThemeIndex())pgf_draw_text(x+w-30,y+14,ac,"•");
+    }
+  }else{
+    const int usb=zillaUsbView().state;
+    const bool off=usb==ZUS_OFF||usb==ZUS_EJECTED||usb==ZUS_ERROR;
+    const char *ftp_warning=zilla_usb_ftp_warning(ftpvita_owns_sd());
+    const char *detail=usb==ZUS_EJECTING?"Disconnecting… keep the cable connected.":
+                       usb==ZUS_EJECTED?"Safe to unplug USB. Turn on to reconnect.":
+                       usb==ZUS_ERROR?"Unavailable. Press A to retry.":
+                       usb==ZUS_OFF?"Enable PC access to the SD card.":
+                       usb==ZUS_READY||usb==ZUS_TRANSFER?"Connected. Turn off to safely eject.":
+                       usb==ZUS_WAITING?"Waiting for PC. Connect the bottom USB-C port.":
+                       "Connecting to PC…";
+    const char *labels[]={"USBDirect","NS2xZilla Themes","Exit NS2xZilla"};
+    for(int i=0;i<SET_COUNT;i++){
+      const float y=py+45+i*65;
+      const unsigned ink=(!usb_locked||i==SET_USB)?0xffffffff:0xff9f9388;
+      zp_chip(px+8,y,pw-16,55,ac,base,i==settings_focus);
+      pgf_draw_text(px+20,y+(i==SET_EXIT?14:4),ink,labels[i]);
+      if(i==SET_USB){
+        const char *badge=usb==ZUS_EJECTING?"Ejecting":off?"Off":"On";
+        pgf_draw_text(px+pw-23-pgf_text_width(badge),y+4,ac,badge);
+        pgf_draw_text(px+20,y+28,ftp_warning?0xff80eaff:ac,
+                      ftp_warning?ftp_warning:
+                      usb_notice&&usb!=ZUS_EJECTING&&usb!=ZUS_EJECTED?usb_notice:detail);
+      }else if(i==SET_THEMES)pgf_draw_text(px+20,y+28,ink,switch2ThemeName(switch2ThemeIndex()));
+    }
+  }
+  const float fy=py+(theme_page?300:255),half=SCREEN_WIDTH/2.0f;
+  zp_chip(px+12,fy,27,27,ac,base,1);
+  pgf_draw_text(px+19,fy+2,0xffffffff,"A");
+  pgf_draw_text(px+48,fy+2,0xffffffff,"Open / Select");
+  zp_chip(half+12,fy,27,27,ac,base,0);
+  pgf_draw_text(half+19,fy+2,0xffffffff,"B");
+  pgf_draw_text(half+48,fy+2,0xffffffff,"Back");
   return;
 #else
   vita2d_draw_texture(settings_image, 0.0f, SCREEN_HEIGHT - settings_menu.cur_pos);
@@ -403,9 +484,16 @@ void settingsDisagree() {
 
 void settingsMenuCtrl() {
 #ifdef __SWITCH2__
+  if(settings_menu.status==SETTINGS_MENU_CLOSED||settings_menu.status==SETTINGS_MENU_CLOSING)return;
   if(pressed_pad[PAD_START]||pressed_pad[PAD_CANCEL]){if(theme_page)theme_page=0;else closeSettingsMenu();}
   else if(theme_page){if(pressed_pad[PAD_LEFT])theme_focus=MAX(0,theme_focus-1);if(pressed_pad[PAD_RIGHT])theme_focus=MIN(7,theme_focus+1);if(pressed_pad[PAD_UP])theme_focus=MAX(0,theme_focus-2);if(pressed_pad[PAD_DOWN])theme_focus=MIN(7,theme_focus+2);if(pressed_pad[PAD_ENTER])switch2SetTheme(theme_focus);}
-  else {if(pressed_pad[PAD_UP]||pressed_pad[PAD_DOWN])settings_focus=1-settings_focus;if(pressed_pad[PAD_ENTER]){if(settings_focus)exitShell();else{theme_page=1;theme_focus=switch2ThemeIndex();}}}
+  else {
+    if(!usb_locked){
+      if(pressed_pad[PAD_UP])settings_focus=(settings_focus+SET_COUNT-1)%SET_COUNT;
+      else if(pressed_pad[PAD_DOWN])settings_focus=(settings_focus+1)%SET_COUNT;
+    }
+    if(pressed_pad[PAD_ENTER])settingsActivate(settings_focus);
+  }
   return;
 #endif
   SettingsMenuOption *option = &settings_menu_entries[settings_menu.entry_sel].options[settings_menu.option_sel];

@@ -28,6 +28,10 @@
 #include "property_dialog.h"
 #include "uncommon_dialog.h"
 
+#ifdef __SWITCH2__
+#include "zilla_popup.h"
+#endif
+
 typedef struct {
   int status;
   int reset;
@@ -146,6 +150,9 @@ static void resetWidth() {
 
   if (property_dialog.width < property_dialog.info_x + max_width + 2.0f * SHELL_MARGIN_X) {
     property_dialog.width = property_dialog.info_x + max_width + 2.0f * SHELL_MARGIN_X;
+#ifdef __SWITCH2__
+    if(property_dialog.width>SCREEN_WIDTH-48)property_dialog.width=SCREEN_WIDTH-48;
+#endif
     property_dialog.x = ALIGN_CENTER(SCREEN_WIDTH, property_dialog.width);
   }  
 }
@@ -301,7 +308,7 @@ int initPropertyDialog(char *path, FileListEntry *entry) {
   }
 
   // Dates
-  char date_string[16];
+  char date_string[24];
   char time_string[24];
   char string[64];
 
@@ -340,6 +347,12 @@ int initPropertyDialog(char *path, FileListEntry *entry) {
   property_dialog.width += 2.0f * SHELL_MARGIN_X;
   property_dialog.height += 2.0f * SHELL_MARGIN_Y;
 
+#ifdef __SWITCH2__
+  if(property_dialog.width<368)property_dialog.width=368;
+  if(property_dialog.width>SCREEN_WIDTH-48)property_dialog.width=SCREEN_WIDTH-48;
+  property_dialog.height+=43;
+#endif
+
   // Position
   property_dialog.x = ALIGN_CENTER(SCREEN_WIDTH, property_dialog.width);
   property_dialog.y = ALIGN_CENTER(SCREEN_HEIGHT, property_dialog.height);
@@ -367,6 +380,12 @@ void drawPropertyDialog() {
     return;
 
   // Dialog background
+#ifdef __SWITCH2__
+  const float w=property_dialog.width*property_dialog.scale,h=property_dialog.height*property_dialog.scale;
+  vita2d_draw_rectangle(0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0x91090506);
+  zp_panel(property_dialog.x+(property_dialog.width-w)/2,property_dialog.y+(property_dialog.height-h)/2,
+      w,h,16,CONTEXT_MENU_FOCUS_COLOR,DIALOG_BG_COLOR);
+#else
   float dialog_width = vita2d_texture_get_width(dialog_image);
   float dialog_height = vita2d_texture_get_height(dialog_image);
   vita2d_draw_texture_scale_rotate_hotspot(dialog_image, property_dialog.x + property_dialog.width / 2.0f,
@@ -374,6 +393,7 @@ void drawPropertyDialog() {
                                            property_dialog.scale * (property_dialog.width/dialog_width),
                                            property_dialog.scale * (property_dialog.height/dialog_height),
                                            0.0f, dialog_width / 2.0f, dialog_height / 2.0f);
+#endif
 
   // Easing out
   if (property_dialog.status == PROPERTY_DIALOG_CLOSING) {
@@ -417,6 +437,12 @@ void drawPropertyDialog() {
   if (property_dialog.status == PROPERTY_DIALOG_OPENED) {
     float string_y = property_dialog.y + SHELL_MARGIN_Y - 2.0f;
 
+#ifdef __SWITCH2__
+    pgf_draw_text(property_dialog.x+SHELL_MARGIN_X,string_y,CONTEXT_MENU_FOCUS_COLOR,"Properties");
+    vita2d_glass_fill(property_dialog.x+SHELL_MARGIN_X,string_y+30,property_dialog.width-2*SHELL_MARGIN_X,
+                     1,0,zp_mix(DIALOG_BG_COLOR,CONTEXT_MENU_FOCUS_COLOR,78),DIALOG_BG_COLOR);
+    string_y+=43;
+#endif
     int i;
     for (i = 0; i < N_PROPERTIES_ENTRIES; i++) {
       if (property_entries[i].visibility == PROPERTY_ENTRY_VISIBLE) {
@@ -463,6 +489,12 @@ void drawPropertyDialog() {
 
     char button_string[128];
     sprintf(button_string, "%s %s", enter_button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE ? CIRCLE : CROSS, language_container[OK]);
+#ifdef __SWITCH2__
+    const float by=string_y+12;
+    zp_chip((SCREEN_WIDTH-116)/2.0f,by,116,32,CONTEXT_MENU_FOCUS_COLOR,DIALOG_BG_COLOR,1);
+    pgf_draw_text(ALIGN_CENTER(SCREEN_WIDTH, pgf_text_width(button_string)),by+4,DIALOG_COLOR,button_string);
+#else
     pgf_draw_text(ALIGN_CENTER(SCREEN_WIDTH, pgf_text_width(button_string)), string_y + FONT_Y_SPACE, DIALOG_COLOR, button_string);
+#endif
   }
 }

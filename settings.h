@@ -77,6 +77,10 @@ void closeSettingsMenu();
 int getSettingsMenuStatus();
 void drawSettingsMenu();
 void settingsMenuCtrl();
+#ifdef __SWITCH2__
+void settingsMenuUsbLock(int locked);
+void settingsMenuTap(float tx,float ty);
+#endif
 
 void settingsAgree();
 void settingsDisagree();

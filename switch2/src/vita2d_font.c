@@ -22,19 +22,16 @@
  * The Vita's PGF system font does not exist on the Switch. A "PGF" here is
  * an ordered list of TrueType/OpenType faces; each character is drawn with
  * the first face that has it:
- *  - the system shared fonts from pl:u (libounce-nx's plGetSharedFont),
- *    which include the Nintendo extension font with the controller button
- *    symbols, then
- *  - Noto Sans (SIL OFL 1.1), linked into the program, so that text still
- *    appears if the shared fonts are unavailable.
+ *  - Noto Sans (SIL OFL 1.1), linked into the program;
+ *  - system shared fonts for multilingual fallbacks and Nintendo button glyphs.
  * A theme may add its own font.ttf/font.otf in front.
  *
- * Glyphs are rasterized at the output resolution (VitaShell's 20 px em
- * times the logical-to-output scale) into atlas textures and drawn at the
- * logical size, so text stays sharp after SDL scales the 960x544 frame.
+ * Glyphs are cached by code point and actual drawable pixel size. This
+ * keeps small labels and larger headings one-to-one with the framebuffer.
  */
 
 #include "vita2d_internal.h"
+#include "glass_pixels.h"
 
 #include <switch2_platform.h>
 
@@ -47,10 +44,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* The em size, in logical pixels, that matches VitaShell's PGF layout:
-   23 px lines with the baseline 20 px below the line's top. */
-#define FONT_EM_PIXELS 20.0f
 
 /* Drawn text starts this far right of its position: VitaShell clips file
    names one pixel right of where it draws them, which the PGF glyphs'
@@ -70,6 +63,7 @@ extern unsigned char _binary_switch2_resources_NotoSans_Regular_ttf_end[];
 
 typedef struct {
   uint32_t codepoint; // 0 marks an empty table slot
+  int pixel_size;
   int rasterized;     // its pixels are in the atlas (or it has none)
   int page;           // -1 for a glyph without pixels (a space)
   SDL_Rect source;    // in the atlas page, output pixels
@@ -81,12 +75,12 @@ struct vita2d_pgf {
   SDL_mutex *lock;
   int face_count;
   TTF_Font *faces[MAX_FONT_FACES];
+  int face_sizes[MAX_FONT_FACES];
   void *face_data[MAX_FONT_FACES]; // file contents a face reads from, or NULL
   int uses_shared_fonts;
 
   float raster_scale; // output pixels per logical pixel when rasterized
-  int ascent;         // output pixels
-  int line_skip;      // output pixels
+  int line_skip;      // line spacing at the base em
 
   Glyph *glyphs;
   size_t glyph_table_size;
@@ -155,8 +149,7 @@ static const char *decodeUtf8(const char *text, uint32_t *codepoint) {
 /* Faces */
 
 static int pixelSizeFor(float raster_scale) {
-  int size = (int)lroundf(FONT_EM_PIXELS * raster_scale);
-  return size > 4 ? size : 4;
+  return zg_font_pixels(1.0f,raster_scale);
 }
 
 static vita2d_pgf *createFont(void) {
@@ -188,15 +181,15 @@ static int addFace(vita2d_pgf *font, const void *data, size_t size, void *owned_
     return -1;
   }
 
-  TTF_SetFontHinting(face, TTF_HINTING_LIGHT);
+  TTF_SetFontHinting(face, TTF_HINTING_NORMAL);
 
   font->faces[font->face_count] = face;
+  font->face_sizes[font->face_count] = pixelSizeFor(font->raster_scale);
   font->face_data[font->face_count] = owned_data;
   font->face_count++;
 
   // The first face sets the line metrics.
   if (font->face_count == 1) {
-    font->ascent = TTF_FontAscent(face);
     font->line_skip = TTF_FontLineSkip(face);
   }
 
@@ -247,8 +240,8 @@ vita2d_pgf *switch2LoadSystemFonts(void) {
   if (!font)
     return NULL;
 
-  addSharedFaces(font);
   addBundledFace(font);
+  addSharedFaces(font);
 
   if (font->face_count == 0) {
     vita2d_free_pgf(font);
@@ -311,8 +304,8 @@ vita2d_pgf *vita2d_load_custom_pgf(const char *path) {
       continue;
     }
 
-    addSharedFaces(font);
     addBundledFace(font);
+    addSharedFaces(font);
     return font;
   }
 
@@ -369,10 +362,10 @@ void vita2d_free_pgf(vita2d_pgf *font) {
   free(font);
 }
 
-static size_t glyphSlot(const vita2d_pgf *font, uint32_t codepoint) {
+static size_t glyphSlot(const vita2d_pgf *font, uint32_t codepoint, int pixels) {
   size_t mask = font->glyph_table_size - 1;
-  size_t slot = (codepoint * 2654435761u) & mask;
-  while (font->glyphs[slot].codepoint != 0 && font->glyphs[slot].codepoint != codepoint)
+  size_t slot = ((codepoint * 2654435761u) ^ ((uint32_t)pixels * 2246822519u)) & mask;
+  while (font->glyphs[slot].codepoint != 0 && (font->glyphs[slot].codepoint != codepoint || font->glyphs[slot].pixel_size != pixels))
     slot = (slot + 1) & mask;
   return slot;
 }
@@ -392,7 +385,7 @@ static int growGlyphTable(vita2d_pgf *font) {
   size_t i;
   for (i = 0; i < old_size; i++) {
     if (old_glyphs[i].codepoint != 0)
-      font->glyphs[glyphSlot(font, old_glyphs[i].codepoint)] = old_glyphs[i];
+      font->glyphs[glyphSlot(font, old_glyphs[i].codepoint, old_glyphs[i].pixel_size)] = old_glyphs[i];
   }
 
   free(old_glyphs);
@@ -438,18 +431,32 @@ static TTF_Font *resolveCharacter(vita2d_pgf *font, uint32_t codepoint, uint32_t
   return font->faces[0];
 }
 
-static void measureGlyph(vita2d_pgf *font, uint32_t codepoint, Glyph *glyph) {
+/* Resize only on a cache miss, not on each draw of a differently sized label. */
+static int selectFaceSize(vita2d_pgf *font, TTF_Font *face, int pixels) {
+  for (int i=0; i<font->face_count; i++) {
+    if (font->faces[i]!=face) continue;
+    if (font->face_sizes[i]==pixels) return 1;
+    if (TTF_SetFontSize(face,pixels)!=0) return 0;
+    font->face_sizes[i]=pixels;
+    return 1;
+  }
+  return 0;
+}
+static int measureGlyph(vita2d_pgf *font, uint32_t codepoint, int pixels, Glyph *glyph) {
   uint32_t drawn;
   TTF_Font *face = resolveCharacter(font, codepoint, &drawn);
 
+  if (!selectFaceSize(font, face, pixels)) return 0;
   memset(glyph, 0, sizeof(Glyph));
   glyph->codepoint = codepoint;
+  glyph->pixel_size = pixels;
   glyph->page = -1;
   glyph->ascent = TTF_FontAscent(face);
 
   int advance = 0;
   if (TTF_GlyphMetrics32(face, drawn, NULL, NULL, NULL, NULL, &advance) == 0)
     glyph->advance = (float)advance;
+  return 1;
 }
 
 static int addAtlasPage(vita2d_pgf *font) {
@@ -518,6 +525,7 @@ static int rasterizeGlyph(vita2d_pgf *font, Glyph *glyph) {
   uint32_t drawn;
   TTF_Font *face = resolveCharacter(font, glyph->codepoint, &drawn);
 
+  if (!selectFaceSize(font, face, glyph->pixel_size)) return 0;
   glyph->rasterized = 1;
   glyph->page = -1;
 
@@ -551,7 +559,7 @@ static int rasterizeGlyph(vita2d_pgf *font, Glyph *glyph) {
 
 /* The cached glyph of a code point, measured on first use; with
    need_pixels, also rendered. The pointer is valid until the next call. */
-static const Glyph *findGlyph(vita2d_pgf *font, uint32_t codepoint, int need_pixels) {
+static const Glyph *findGlyph(vita2d_pgf *font, uint32_t codepoint, int pixels, int need_pixels) {
   if (codepoint == 0)
     return NULL;
 
@@ -560,10 +568,10 @@ static const Glyph *findGlyph(vita2d_pgf *font, uint32_t codepoint, int need_pix
       return NULL;
   }
 
-  size_t slot = glyphSlot(font, codepoint);
+  size_t slot = glyphSlot(font, codepoint, pixels);
   Glyph *glyph = &font->glyphs[slot];
   if (glyph->codepoint != codepoint) {
-    measureGlyph(font, codepoint, glyph);
+    if (!measureGlyph(font, codepoint, pixels, glyph)) return NULL;
     font->glyph_count++;
   }
 
@@ -579,25 +587,12 @@ static const Glyph *findGlyph(vita2d_pgf *font, uint32_t codepoint, int need_pix
   return glyph;
 }
 
-/* Rasterizes the font again at a new output scale, after the window was
-   resized (vita2d_sdl.c). The faces take the new pixel size, and the
-   glyph metrics, which are in output pixels, are measured again. Runs on
-   the main thread, as it destroys the atlas textures, with the lock held. */
+/* Keep measurements synchronized with the draw transform. Glyphs of
+   existing pixel sizes stay valid across a dock or orientation change. */
 static void rescaleFont(vita2d_pgf *font, float raster_scale) {
-  releaseAtlas(font);
-  if (font->glyphs)
-    memset(font->glyphs, 0, font->glyph_table_size * sizeof(Glyph));
-  font->glyph_count = 0;
-
   font->raster_scale = raster_scale;
-  int i;
-  for (i = 0; i < font->face_count; i++)
-    TTF_SetFontSize(font->faces[i], pixelSizeFor(raster_scale));
-
-  if (font->face_count > 0) {
-    font->ascent = TTF_FontAscent(font->faces[0]);
+  if (selectFaceSize(font,font->faces[0],pixelSizeFor(raster_scale)))
     font->line_skip = TTF_FontLineSkip(font->faces[0]);
-  }
 }
 
 /* Text */
@@ -618,7 +613,7 @@ static int layoutText(vita2d_pgf *font, int x, int y, unsigned int color, float 
     rescaleFont(font, vita2dOutputScale());
 
   float raster_scale = font->raster_scale;
-  float size_scale = scale / raster_scale; // output pixels to logical pixels
+  int pixels = zg_font_pixels(scale,raster_scale);
 
   float start_x = (float)x * raster_scale;
   float pen_x = start_x;
@@ -642,7 +637,7 @@ static int layoutText(vita2d_pgf *font, int x, int y, unsigned int color, float 
       continue;
     }
 
-    const Glyph *glyph = findGlyph(font, codepoint, draw);
+    const Glyph *glyph = findGlyph(font, codepoint, pixels, draw);
     if (!glyph)
       continue;
 
@@ -655,17 +650,17 @@ static int layoutText(vita2d_pgf *font, int x, int y, unsigned int color, float 
       }
 
       // Whole output pixels keep the nearest-filtered glyphs sharp.
-      float top = baseline - (float)glyph->ascent * scale;
+      float top = baseline - (float)glyph->ascent;
 
       SDL_FRect destination;
-      destination.x = floorf(pen_x + TEXT_LEFT_INSET * raster_scale) / raster_scale;
-      destination.y = floorf(top) / raster_scale;
-      destination.w = (float)glyph->source.w * size_scale;
-      destination.h = (float)glyph->source.h * size_scale;
+      destination.x = zg_snap(pen_x + TEXT_LEFT_INSET * raster_scale,raster_scale);
+      destination.y = zg_snap(top,raster_scale);
+      destination.w = (float)glyph->source.w / raster_scale;
+      destination.h = (float)glyph->source.h / raster_scale;
       SDL_RenderCopyF(vita2dRenderer(), font->pages[glyph->page], &glyph->source, &destination);
     }
 
-    pen_x += glyph->advance * scale;
+    pen_x += glyph->advance;
   }
 
   if (pen_x > max_x)
@@ -706,5 +701,8 @@ int vita2d_pgf_text_height(vita2d_pgf *font, float scale, const char *text) {
       lines++;
   }
 
-  return (int)lroundf((float)(font->line_skip * lines) * scale / font->raster_scale);
+  SDL_LockMutex(font->lock);
+  int height=(int)lroundf((float)(font->line_skip * lines) * scale / font->raster_scale);
+  SDL_UnlockMutex(font->lock);
+  return height;
 }

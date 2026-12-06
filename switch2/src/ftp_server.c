@@ -212,6 +212,12 @@ void ftpvita_fini(void) {
   sceNetCtlTerm();
 }
 
+/* Keep the SD lease through listener recovery, until stop() joins the
+ * worker and its clients. Queried only by the browser's main thread. */
+int ftpvita_owns_sd(void) {
+  return server_thread_started;
+}
+
 int ftpvita_is_initialized(void) {
   return server_thread_started && serving;
 }

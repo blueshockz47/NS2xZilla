@@ -26,7 +26,7 @@ OUT := build/switch2
 NAME := NS2xZilla
 TITLE := NS2xZilla
 AUTHOR := blueshockz47 (TheFloW, kurumuz)
-VERSION := 1.0.1-Stable
+VERSION := 1.0.3-USBR8
 # The homebrew menu's icon, a 256x256 JPEG.
 ICON := switch2/resources/icon.jpg
 
@@ -56,7 +56,9 @@ PORT_SOURCES := \
 	switch2/src/vita2d_font.c switch2/src/ime_dialog.c \
 	switch2/src/vita_audio_sdl.c switch2/src/init.c \
 	switch2/src/dropped_features.c switch2/src/psp2_net.c \
-	switch2/src/ftp_server.c switch2/third_party/ftpd/ftp.c
+	switch2/src/ftp_server.c switch2/third_party/ftpd/ftp.c \
+	switch2/src/zilla_usb.c \
+	$(addprefix switch2/third_party/usbdirect/,mtp.c objdb.c dataset.c status.c usb_transport.c upload_pipeline.c)
 
 # Linked in as _binary_<path>_start/_end, paths relative to the root.
 RESOURCES := \
@@ -77,6 +79,7 @@ CFLAGS := -std=gnu11 -O2 -funsigned-char $(ARCH) \
 	-Wall -Wno-unused-variable -Wno-unused-but-set-variable \
 	-Wno-format-truncation \
 	-D__SWITCH__ -D__SWITCH2__ -D_REENTRANT \
+	-DNS2USB_BUFFER_MIB=4 -DNS2USB_RX_MIB=8 -DNS2USB_COALESCE_MIB=8 \
 	-Iswitch2/include -Iswitch2/third_party/ftpd -iquote . \
 	-I$(PORTLIBS_SWITCH2)/include -isystem $(LIBOUNCE)/include \
 	-I$(PORTLIBS)/include/SDL2 -I$(PORTLIBS)/include
