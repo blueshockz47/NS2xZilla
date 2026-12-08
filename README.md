@@ -21,7 +21,19 @@ NS2xZilla is an independent evolution of OunceShell, designed for convenient SD 
 
 ## Download
 
-**Latest release: [v1.0.2-Stable](https://github.com/blueshockz47/NS2xZilla/releases/tag/v1.0.2-Stable)**
+**Latest release candidate: v1.0.3-USB-RC1**
+
+[**Install ZIP**](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.3-RC1/NS2xZilla-v1.0.3-USBRC1.zip) · [Release notes](https://github.com/blueshockz47/NS2xZilla/releases/tag/v1.0.3-RC1) · [Matching source ZIP](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.3-RC1/NS2xZilla-v1.0.3-USBRC1-SOURCE.zip) · [SHA-256 checksums](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.3-RC1/SHA256SUMS)
+
+### What's new in the USBDirect RC
+
+- Fixes large-file USB copies over 4 GiB and shows the full file size and progress. The Switch estimates time remaining from SD writes, so the computer's ETA can differ.
+- Reports USB upload completion only when the full file has been saved and its size verified. Press **Y** during a USB transfer to cancel and let USBDirect reconnect after cleanup.
+- This RC changes USBDirect only. FTP and the file manager are unchanged. The integrated RC passed automated tests; Switch 2 hardware verification is still pending for this Zilla build.
+
+To try it, extract the RC ZIP to your SD card root. It installs alongside Stable. Open **NS2xZilla USB RC Test**, then go to **R3 → Settings → USBDirect**.
+
+**Earlier stable release: [v1.0.2-Stable](https://github.com/blueshockz47/NS2xZilla/releases/tag/v1.0.2-Stable)**
 
 [Download NRO](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/NS2xZilla.nro) · [Install ZIP](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/NS2xZilla-v1.0.2-Stable.zip) · [Matching source ZIP](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/NS2xZilla-v1.0.2-Stable-SOURCE.zip) · [Checksums](https://github.com/blueshockz47/NS2xZilla/releases/download/v1.0.2-Stable/SHA256SUMS.txt)
 
@@ -92,7 +104,7 @@ NS2xZilla does not install a homebrew environment or provide an exploit. Back up
 | D-pad / either joystick | Navigate |
 | R | Select / mark files |
 | L | More actions |
-| X / Y | Copy / Paste |
+| X / Y | Copy / Paste in the file browser. In the USB RC, Y cancels an active USB transfer. |
 | + | Toggle grid and list |
 | − | Start or stop FTP, or safely eject USB when USBDirect is on |
 | R3 | Settings |
